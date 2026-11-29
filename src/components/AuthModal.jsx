@@ -328,7 +328,7 @@ export default function AuthModal({
                     Kode verifikasi demo: <strong className="font-mono">829140</strong>
                   </div>
                   <p className="text-[11px] text-muted">
-                    Buka modul <strong>Otentikasi & Manajemen Pengguna</strong> untuk proses verifikasi lengkap dan reset kata sandi baru.
+                    Buka menu <strong>Manajemen Pengurus</strong> untuk proses verifikasi lengkap dan reset kata sandi baru.
                   </p>
                   <button
                     type="button"

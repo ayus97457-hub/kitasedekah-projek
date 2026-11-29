@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
-  Heart, Leaf, ArrowRight, ShieldCheck, CheckCircle2,
+  Heart, ArrowRight, ShieldCheck, CheckCircle2,
   Users, Landmark, QrCode, CreditCard, ChevronDown, ChevronUp,
   Share2, Globe, Clock, Sparkles, AlertCircle, Check, X,
   FileText, ArrowUpRight, Phone, Mail, MapPin
@@ -18,103 +19,12 @@ export default function LandingPageModule({
   onBackToAdmin,
   onShowToast
 }) {
-  const [selectedProgram, setSelectedProgram] = useState(null)
-  const [showDonationModal, setShowDonationModal] = useState(false)
   const [openFaq, setOpenFaq] = useState(0)
 
   // Cek Status Donasi Mandiri State (Tanpa Login)
   const [searchTrxQuery, setSearchTrxQuery] = useState('')
   const [searchedTrxResult, setSearchedTrxResult] = useState(null)
   const [hasSearched, setHasSearched] = useState(false)
-
-  // Donation Wizard State
-  const [step, setStep] = useState(1) // 1: Nominal, 2: Identitas, 3: Metode Bayar, 4: Gateway Pay, 5: Sukses
-  const [donationForm, setDonationForm] = useState({
-    program: '',
-    amount: 100000,
-    customAmount: '',
-    donorName: '',
-    isAnonymous: false,
-    phone: '',
-    notes: '',
-    method: 'QRIS Dinamis',
-    channel: 'qris'
-  })
-  const [generatedTrx, setGeneratedTrx] = useState(null)
-
-  const quickAmounts = [25000, 50000, 100000, 250000, 500000]
-
-  const handleOpenDonate = (program) => {
-    setSelectedProgram(program)
-    setDonationForm({
-      program: program ? program.title : (programs[0] ? programs[0].title : ''),
-      amount: 100000,
-      customAmount: '',
-      donorName: '',
-      isAnonymous: false,
-      phone: '',
-      notes: '',
-      method: 'QRIS Dinamis',
-      channel: 'qris'
-    })
-    setStep(1)
-    setShowDonationModal(true)
-  }
-
-  const handleSelectAmount = (amt) => {
-    setDonationForm({ ...donationForm, amount: amt, customAmount: '' })
-  }
-
-  const handleCustomAmountChange = (e) => {
-    const val = Number(e.target.value) || 0
-    setDonationForm({ ...donationForm, amount: val, customAmount: e.target.value })
-  }
-
-  // Submit and create simulated transaction
-  const handleProceedToPayment = () => {
-    if (!donationForm.amount || donationForm.amount < 10000) {
-      onShowToast('Nominal Kurang', 'Minimal nominal sedekah adalah Rp 10.000.')
-      return
-    }
-
-    const trxId = `KS-${Math.floor(24082 + Math.random() * 900)}`
-    const gatewayRef = `PGW-${donationForm.channel.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`
-    const finalDonor = donationForm.isAnonymous
-      ? 'Hamba Allah'
-      : donationForm.donorName.trim() || 'Hamba Allah'
-
-    const newDonation = {
-      id: trxId,
-      donor: finalDonor,
-      program: donationForm.program,
-      amount: donationForm.amount,
-      date: 'Baru saja',
-      method: donationForm.method,
-      channel: donationForm.channel,
-      gatewayRef: gatewayRef,
-      gatewayStatus: 'Pending',
-      status: 'Menunggu',
-      notes: donationForm.notes
-    }
-
-    setGeneratedTrx(newDonation)
-    setStep(4) // Move to Payment Gateway Sandbox Screen
-  }
-
-  // Simulate Instant Payment in Gateway
-  const handleSimulatePaymentSuccess = () => {
-    if (!generatedTrx) return
-
-    // Add to shared platform state as Terverifikasi directly via simulation
-    onAddDonation({
-      ...generatedTrx,
-      gatewayStatus: 'Settlement',
-      status: 'Terverifikasi'
-    })
-
-    setStep(5) // Success Receipt Screen
-    onShowToast('Donasi Diterima', 'Pembayaran via Payment Gateway berhasil disimulasikan!')
-  }
 
   // Handle Search Donation Status (Tanpa Login)
   const handleSearchDonation = (e) => {
@@ -126,7 +36,10 @@ export default function LandingPageModule({
       return
     }
     const found = donations.find(
-      (d) => d.id.toLowerCase() === q || d.donor.toLowerCase().includes(q)
+      (d) =>
+        d.id.toLowerCase() === q ||
+        d.donor.toLowerCase().includes(q) ||
+        (d.contact && d.contact.toLowerCase().includes(q))
     )
     setSearchedTrxResult(found || null)
   }
@@ -139,17 +52,11 @@ export default function LandingPageModule({
       {/* Public Sticky Header */}
       <header className="sticky top-0 z-30 flex min-h-[72px] items-center justify-between border-b border-emerald-950/5 bg-white/95 px-4 backdrop-blur-md sm:px-8 xl:px-12">
         <div className="flex items-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-2xl bg-forest text-white shadow-md shadow-emerald-900/15">
-            <Leaf size={22} />
-          </div>
-          <div>
-            <div className="text-[19px] font-black tracking-tight text-ink">
-              kitasedekah<span className="text-forest">.id</span>
-            </div>
-            <div className="text-[9px] font-bold uppercase tracking-[.18em] text-slate-400">
-              Platform Sedekah & Transparansi
-            </div>
-          </div>
+          <img
+            src="/kitasedekah-logo.png"
+            alt="Kitasedekah.id Logo"
+            className="h-9 sm:h-10 object-contain"
+          />
         </div>
 
         <nav className="hidden items-center gap-6 text-xs font-bold text-slate-600 md:flex">
@@ -161,14 +68,13 @@ export default function LandingPageModule({
         </nav>
 
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => handleOpenDonate(programs[0])}
+          <Link
+            to="/donasi"
             className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2 text-xs font-bold text-white shadow-md shadow-emerald-900/10 transition hover:bg-forest/90"
           >
             <Heart size={14} className="fill-white" />
             <span>Sedekah Sekarang</span>
-          </button>
+          </Link>
 
           <button
             type="button"
@@ -186,7 +92,7 @@ export default function LandingPageModule({
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="text-center">
             <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1 text-xs font-bold text-forest shadow-xs">
-              <Sparkles size={14} className="text-emerald-600" /> Modul 6 · Halaman Publik & Landing Page
+              <Sparkles size={14} className="text-emerald-600" /> Platform Sedekah &amp; Infaq Digital Amanah
             </span>
 
             <h1 className="mt-5 text-3xl font-black tracking-tight text-ink sm:text-5xl lg:text-6xl max-w-4xl mx-auto leading-tight">
@@ -198,14 +104,13 @@ export default function LandingPageModule({
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => handleOpenDonate(programs[0])}
+              <Link
+                to="/donasi"
                 className="inline-flex items-center gap-2 rounded-2xl bg-forest px-6 py-3.5 text-sm font-extrabold text-white shadow-xl shadow-emerald-900/20 transition hover:bg-forest/90 hover:scale-[1.02]"
               >
                 <Heart size={16} className="fill-white" />
                 <span>Mulai Sedekah Sekarang</span>
-              </button>
+              </Link>
 
               <a
                 href="#program"
@@ -305,7 +210,7 @@ export default function LandingPageModule({
                   key={p.id}
                   className="flex flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-soft transition hover:shadow-xl"
                 >
-                  <div className="relative h-48 w-full overflow-hidden bg-slate-100">
+                  <Link to={`/program/${p.id}`} className="relative h-48 w-full overflow-hidden bg-slate-100 block">
                     <img
                       src={p.image}
                       alt={p.title}
@@ -316,12 +221,14 @@ export default function LandingPageModule({
                         {p.category}
                       </span>
                     </div>
-                  </div>
+                  </Link>
 
                   <div className="flex flex-1 flex-col p-5">
-                    <h3 className="font-extrabold text-base text-ink line-clamp-2">
-                      {p.title}
-                    </h3>
+                    <Link to={`/program/${p.id}`} className="hover:text-forest transition">
+                      <h3 className="font-extrabold text-base text-ink line-clamp-2">
+                        {p.title}
+                      </h3>
+                    </Link>
                     <p className="mt-2 text-xs text-muted line-clamp-2">
                       {p.description}
                     </p>
@@ -343,13 +250,20 @@ export default function LandingPageModule({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenDonate(p)}
-                      className="mt-5 w-full rounded-xl bg-forest py-2.5 text-xs font-extrabold text-white shadow-md shadow-emerald-900/10 transition hover:bg-forest/90"
-                    >
-                      Sedekah Sekarang
-                    </button>
+                    <div className="mt-5 grid grid-cols-2 gap-2">
+                      <Link
+                        to={`/program/${p.id}`}
+                        className="rounded-xl border border-slate-200 py-2.5 text-center text-xs font-bold text-slate-700 hover:border-forest hover:text-forest transition"
+                      >
+                        Detail Program
+                      </Link>
+                      <Link
+                        to={`/donasi?programId=${p.id}`}
+                        className="rounded-xl bg-forest py-2.5 text-center text-xs font-extrabold text-white shadow-md shadow-emerald-900/10 transition hover:bg-forest/90"
+                      >
+                        Sedekah
+                      </Link>
+                    </div>
                   </div>
                 </div>
               )
@@ -478,6 +392,26 @@ export default function LandingPageModule({
                       Doa/Pesan: "{searchedTrxResult.notes}"
                     </div>
                   )}
+
+                  <div className="pt-3 border-t border-emerald-100 flex items-center justify-end gap-2">
+                    {searchedTrxResult.status === 'Terverifikasi' ? (
+                      <Link
+                        to={`/nota/${searchedTrxResult.id}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-forest/90"
+                      >
+                        <FileText size={13} />
+                        <span>Lihat & Unduh Nota Digital</span>
+                      </Link>
+                    ) : (
+                      <Link
+                        to={`/bayar/${searchedTrxResult.id}`}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700"
+                      >
+                        <CreditCard size={13} />
+                        <span>Lanjutkan Pembayaran Instan</span>
+                      </Link>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-2xl border border-slate-200 p-6 text-center text-xs text-muted bg-slate-50">
@@ -531,365 +465,44 @@ export default function LandingPageModule({
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="grid gap-8 sm:grid-cols-4 mb-8">
             <div className="sm:col-span-2">
-              <div className="flex items-center gap-2 font-black text-lg text-ink">
-                <Leaf className="text-forest" size={20} />
-                kitasedekah<span className="text-forest">.id</span>
+              <div className="flex items-center gap-2">
+                <img
+                  src="/kitasedekah-logo.png"
+                  alt="Kitasedekah.id Logo"
+                  className="h-8 object-contain"
+                />
               </div>
               <p className="mt-2 text-xs text-muted max-w-sm leading-relaxed">
-                Platform sistem informasi manajemen sedekah berbasis web dengan transparansi data akuntabel dan integrasi payment gateway.
+                Platform sistem informasi manajemen sedekah berbasis web Komunitas KitaSedekah.id di bawah naungan <strong>Yayasan Pondok Pesantren Motivator Qur'an Islamic Boarding School</strong> (Ciampea, Kab. Bogor).
               </p>
             </div>
             <div>
               <p className="font-bold text-ink mb-2">Program Utama</p>
               <ul className="space-y-1.5 text-muted">
-                <li>Sedekah Pangan Dhuafa</li>
-                <li>Beasiswa Santri Yatim</li>
-                <li>Infrastruktur Air Bersih</li>
-                <li>Layanan Medis Keliling</li>
+                <li>Sedekah Pangan Santri & Dhuafa</li>
+                <li>Beasiswa Santri Penghafal Qur'an</li>
+                <li>Infrastruktur Asrama Pesantren</li>
+                <li>Santunan Yatim & Lansia Ciampea</li>
               </ul>
             </div>
             <div>
-              <p className="font-bold text-ink mb-2">Kontak Yayasan</p>
+              <p className="font-bold text-ink mb-2">Sekretariat & Kontak</p>
               <ul className="space-y-1.5 text-muted">
                 <li className="flex items-center gap-1.5"><Phone size={13} /> 0812-3456-7890</li>
                 <li className="flex items-center gap-1.5"><Mail size={13} /> info@kitasedekah.id</li>
-                <li className="flex items-center gap-1.5"><MapPin size={13} /> Bogor, Jawa Barat</li>
+                <li className="flex items-start gap-1.5"><MapPin size={13} className="shrink-0 mt-0.5" /> Ponpes Motivator Qur'an, Ciampea, Kab. Bogor</li>
               </ul>
             </div>
           </div>
           <div className="border-t border-slate-100 pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-[11px]">
             <span>© 2026 Kitasedekah.id. Hak cipta dilindungi.</span>
             <span className="flex items-center gap-1 text-forest font-semibold">
-              <CheckCircle2 size={13} /> Prototype Front-end 6 Modul Lengkap
+              <CheckCircle2 size={13} /> Sistem Donasi Terverifikasi &amp; Transparansi Akuntabel
             </span>
           </div>
         </div>
       </footer>
 
-      {/* Multi-Step Donation Modal with Payment Gateway Sandbox */}
-      {showDonationModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setShowDonationModal(false)}
-        >
-          <div
-            className="w-full max-w-md overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-forest">
-                  Formulir Donasi Online
-                </span>
-                <h3 className="text-base font-extrabold text-ink">
-                  {step === 4
-                    ? 'Payment Gateway Sandbox'
-                    : step === 5
-                    ? 'Donasi Berhasil'
-                    : donationForm.program}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowDonationModal(false)}
-                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* STEP 1: NOMINAL */}
-            {step === 1 && (
-              <div className="mt-4 space-y-4 text-xs">
-                <div>
-                  <label className="block font-bold text-ink">Pilih Nominal Sedekah</label>
-                  <div className="mt-2 grid grid-cols-3 gap-2">
-                    {quickAmounts.map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => handleSelectAmount(amt)}
-                        className={`rounded-xl border p-2.5 font-bold transition text-center ${
-                          donationForm.amount === amt && !donationForm.customAmount
-                            ? 'border-forest bg-emerald-50 text-forest ring-2 ring-emerald-100'
-                            : 'border-slate-200 text-slate-700 hover:border-slate-300'
-                        }`}
-                      >
-                        {money(amt)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-ink">Atau Masukkan Nominal Bebas (Rp)</label>
-                  <input
-                    type="number"
-                    min="10000"
-                    step="10000"
-                    placeholder="Contoh: 150000"
-                    value={donationForm.customAmount}
-                    onChange={handleCustomAmountChange}
-                    className="mt-1.5 w-full rounded-xl border border-slate-200 p-2.5 font-bold outline-none focus:border-forest"
-                  />
-                  <p className="mt-1 text-[10px] text-muted">Minimal sedekah Rp 10.000</p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className="w-full rounded-xl bg-forest py-3 font-extrabold text-white shadow-md hover:bg-forest/90"
-                >
-                  Lanjut ke Data Donatur →
-                </button>
-              </div>
-            )}
-
-            {/* STEP 2: DATA DONATUR */}
-            {step === 2 && (
-              <div className="mt-4 space-y-3.5 text-xs">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="block font-bold text-ink">Nama Lengkap</label>
-                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={donationForm.isAnonymous}
-                        onChange={(e) =>
-                          setDonationForm({ ...donationForm, isAnonymous: e.target.checked })
-                        }
-                        className="rounded accent-forest"
-                      />
-                      <span>Hamba Allah (Anonim)</span>
-                    </label>
-                  </div>
-                  {!donationForm.isAnonymous && (
-                    <input
-                      type="text"
-                      placeholder="Masukkan nama donatur"
-                      value={donationForm.donorName}
-                      onChange={(e) =>
-                        setDonationForm({ ...donationForm, donorName: e.target.value })
-                      }
-                      className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
-                    />
-                  )}
-                </div>
-
-                <div>
-                  <label className="block font-bold text-ink">Nomor WhatsApp / Email</label>
-                  <input
-                    type="text"
-                    placeholder="0812-xxxx-xxxx"
-                    value={donationForm.phone}
-                    onChange={(e) =>
-                      setDonationForm({ ...donationForm, phone: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
-                  />
-                  <p className="mt-1 text-[10px] text-muted">Untuk pengiriman bukti transaksi</p>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-ink">Doa / Pesan Kebaikan (Opsional)</label>
-                  <textarea
-                    rows={2}
-                    placeholder="Tuliskan doa atau pesan untuk para penerima sedekah..."
-                    value={donationForm.notes}
-                    onChange={(e) =>
-                      setDonationForm({ ...donationForm, notes: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setStep(1)}
-                    className="rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-600 hover:bg-slate-50"
-                  >
-                    ← Kembali
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStep(3)}
-                    className="flex-1 rounded-xl bg-forest py-2.5 font-bold text-white shadow-md hover:bg-forest/90"
-                  >
-                    Pilih Metode Pembayaran →
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* STEP 3: PILIH METODE BAYAR */}
-            {step === 3 && (
-              <div className="mt-4 space-y-3.5 text-xs">
-                <p className="font-bold text-ink">Pilih Saluran Payment Gateway</p>
-
-                <div className="space-y-2">
-                  {paymentChannels.map((ch) => (
-                    <label
-                      key={ch.id}
-                      className={`flex items-center justify-between rounded-xl border p-3 cursor-pointer transition ${
-                        donationForm.channel === ch.id
-                          ? 'border-forest bg-emerald-50/70 ring-2 ring-emerald-100'
-                          : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <input
-                          type="radio"
-                          name="channel"
-                          checked={donationForm.channel === ch.id}
-                          onChange={() =>
-                            setDonationForm({
-                              ...donationForm,
-                              channel: ch.id,
-                              method: ch.name
-                            })
-                          }
-                          className="accent-forest"
-                        />
-                        <div>
-                          <p className="font-bold text-ink">{ch.name}</p>
-                          <p className="text-[10px] text-muted">{ch.type}</p>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                        {ch.fee}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-
-                <div className="rounded-xl bg-slate-50 p-3 flex justify-between text-xs">
-                  <span className="text-muted">Total Donasi:</span>
-                  <span className="font-extrabold text-forest text-sm">
-                    {money(donationForm.amount)}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setStep(2)}
-                    className="rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-600 hover:bg-slate-50"
-                  >
-                    ← Kembali
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleProceedToPayment}
-                    className="flex-1 rounded-xl bg-forest py-2.5 font-bold text-white shadow-md hover:bg-forest/90"
-                  >
-                    Bayar Sekarang →
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* STEP 4: PAYMENT GATEWAY SANDBOX SIMULATOR */}
-            {step === 4 && generatedTrx && (
-              <div className="mt-4 space-y-4 text-xs text-center">
-                <div className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-forest">
-                    Payment Gateway Sandbox
-                  </span>
-                  <p className="mt-2 text-xs text-muted">Total Tagihan Sedekah:</p>
-                  <p className="text-2xl font-black text-forest">{money(generatedTrx.amount)}</p>
-                  <p className="mt-1 font-mono text-[11px] text-slate-500">
-                    Ref ID: {generatedTrx.gatewayRef}
-                  </p>
-                </div>
-
-                {/* QRIS / VA Display Mock */}
-                {generatedTrx.channel === 'qris' ? (
-                  <div className="rounded-2xl border border-slate-200 p-4 bg-white">
-                    <div className="mx-auto w-40 h-40 bg-slate-900 rounded-xl flex items-center justify-center p-3 text-white">
-                      <QrCode size={120} className="text-white" />
-                    </div>
-                    <p className="mt-2 font-bold text-ink">Scan QRIS Dinamis</p>
-                    <p className="text-[10px] text-muted">
-                      Mendukung GoPay, OVO, ShopeePay, Dana, LinkAja & BCA Mobile
-                    </p>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-slate-200 p-4 bg-white text-left space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-muted">Nomor Virtual Account:</span>
-                      <span className="font-mono font-bold text-forest text-sm">
-                        8809 1029 3847 21
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-muted">
-                      Transfer sesuai nominal sebelum batas waktu 24 jam.
-                    </p>
-                  </div>
-                )}
-
-                <div className="rounded-xl bg-amber-50 p-2.5 text-[11px] text-amber-800 text-left border border-amber-200">
-                  <span className="font-bold">Sandbox Simulator:</span> Klik tombol di bawah untuk mensimulasikan notifikasi pembayaran sukses dari payment gateway secara instan.
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleSimulatePaymentSuccess}
-                  className="w-full rounded-xl bg-emerald-600 py-3 font-extrabold text-white shadow-lg shadow-emerald-900/15 transition hover:bg-emerald-700"
-                >
-                  ⚡ Simulasikan Pembayaran Berhasil
-                </button>
-              </div>
-            )}
-
-            {/* STEP 5: SUKSES BUKTI TRANSAKSI */}
-            {step === 5 && generatedTrx && (
-              <div className="mt-4 space-y-4 text-xs text-center">
-                <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-forest">
-                  <CheckCircle2 size={32} />
-                </div>
-
-                <div>
-                  <h4 className="text-lg font-extrabold text-ink">Alhamdulillah, Donasi Diterima!</h4>
-                  <p className="mt-1 text-muted">
-                    Terima kasih atas sedekah terbaik Anda. Dana telah tercatat resmi di sistem Kitasedekah.id.
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-slate-50 p-4 text-left space-y-1.5 border border-slate-100">
-                  <div className="flex justify-between">
-                    <span className="text-muted">ID Transaksi:</span>
-                    <span className="font-mono font-bold text-ink">{generatedTrx.id}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted">Atas Nama:</span>
-                    <span className="font-bold text-ink">{generatedTrx.donor}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted">Nominal:</span>
-                    <span className="font-extrabold text-forest">{money(generatedTrx.amount)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted">Status:</span>
-                    <span className="font-bold text-emerald-700">Terverifikasi (Settlement)</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowDonationModal(false)}
-                  className="w-full rounded-xl bg-forest py-2.5 font-bold text-white hover:bg-forest/90"
-                >
-                  Selesai
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

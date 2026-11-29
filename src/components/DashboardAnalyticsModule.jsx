@@ -78,14 +78,11 @@ export default function DashboardAnalyticsModule({
       {/* Header */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-forest">
-            <LayoutDashboard size={14} /> Modul 5
-          </span>
-          <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-            Modul Dashboard & Analitik (Admin / Pengurus)
+          <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+            Dashboard Analitik &amp; Kinerja Yayasan
           </h2>
           <p className="mt-1 text-xs text-muted sm:text-sm">
-            Ringkasan eksekutif seluruh data yayasan, analitik tren dana masuk vs penyaluran, dan kontrol sistem.
+            Ringkasan eksekutif data pergerakan donasi, analisis tren dana masuk vs penyaluran, dan kontrol sistem.
           </p>
         </div>
 

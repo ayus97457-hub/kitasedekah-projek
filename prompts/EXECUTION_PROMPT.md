@@ -6,7 +6,7 @@ Bertindaklah sebagai senior React front-end engineer, UI/UX engineer, dan implem
 Baca `AGENTS.md` dan `docs/SOT.md` terlebih dahulu. Keduanya adalah kontrak utama. Jangan memperluas ruang lingkup tanpa persetujuan.
 
 ## Tujuan tugas
-Bangun/rapikan prototype front-end **Rancang Bangun Sistem Informasi Management Platform Kitasedekah.id Berbasis Web** dengan React + Vite + Tailwind CSS dan data dummy lokal.
+Bangun/rapikan sistem **Sistem Informasi Manajemen Platform Sedekah Berbasis Web dengan Payment Gateway Menggunakan React Vite dan Metode Prototyping pada Komunitas KitaSedekah.id Ciampea Kab. Bogor** dengan React + Vite + Tailwind CSS dan data dummy lokal.
 
 ## Fitur dalam scope
 - Dashboard admin dengan metrik, arus donasi, komposisi penyaluran, donasi terbaru, dan program unggulan.
@@ -23,7 +23,7 @@ Bangun/rapikan prototype front-end **Rancang Bangun Sistem Informasi Management 
 1. Jangan buat backend, database, autentikasi nyata, payment gateway, upload nyata, atau notifikasi server.
 2. Jangan mengubah stack.
 3. Jangan mengklaim fitur demo sebagai transaksi nyata.
-4. Gunakan data dummy konsisten dan format mata uang IDR.
+4. Gunakan data dummy konsisten dan format mata uang Rupiah.
 5. Pertahankan pemisahan data pada `src/data.js`.
 6. Gunakan komponen bersama untuk status, progress, metric card, dan page title bila masuk akal.
 7. Perbaiki aksesibilitas dasar: label form, alt gambar, tombol punya nama yang jelas.

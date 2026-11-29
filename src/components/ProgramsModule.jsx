@@ -2,11 +2,38 @@ import React, { useState, useMemo } from 'react'
 import {
   HeartHandshake, Plus, Search, Filter, CalendarDays, Users,
   Trash2, Eye, Pencil, CheckCircle2, AlertCircle, ArrowUpRight,
-  Sparkles, Check, X, Leaf
+  Sparkles, Check, X, Leaf, Upload, Image as ImageIcon
 } from 'lucide-react'
 import { rupiah } from '../data'
 
 const money = (n) => rupiah(n).replace(',00', '')
+
+const PRESET_BANNERS = [
+  {
+    label: 'Paket Pangan',
+    url: 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85'
+  },
+  {
+    label: 'Pendidikan Santri',
+    url: 'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85'
+  },
+  {
+    label: 'Air Bersih',
+    url: 'https://images.unsplash.com/photo-1538300342682-cf57afb97285?auto=format&fit=crop&w=900&q=85'
+  },
+  {
+    label: 'Layanan Medis',
+    url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&fit=crop&w=900&q=85'
+  },
+  {
+    label: 'Santunan Yatim',
+    url: 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=900&q=85'
+  },
+  {
+    label: 'Renovasi Fasilitas',
+    url: 'https://images.unsplash.com/photo-1542810634-71277d95dcbb?auto=format&fit=crop&w=900&q=85'
+  }
+]
 
 export default function ProgramsModule({
   programs,
@@ -20,8 +47,11 @@ export default function ProgramsModule({
   const [showAddModal, setShowAddModal] = useState(false)
   const [selectedProgram, setSelectedProgram] = useState(null)
 
+  const [modalMode, setModalMode] = useState('add') // 'add' | 'edit'
+
   // Form state
   const [form, setForm] = useState({
+    id: '',
     title: '',
     category: 'Bantuan Pangan',
     target: '',
@@ -30,6 +60,17 @@ export default function ProgramsModule({
     image: '',
     description: ''
   })
+
+  const handleImageFileChange = (e) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      const reader = new FileReader()
+      reader.onload = (event) => {
+        setForm((prev) => ({ ...prev, image: event.target.result }))
+      }
+      reader.readAsDataURL(file)
+    }
+  }
 
   const categories = ['Semua', 'Bantuan Pangan', 'Pendidikan', 'Infrastruktur', 'Kemanusiaan']
 
@@ -60,7 +101,9 @@ export default function ProgramsModule({
   }, [programs])
 
   const handleOpenAdd = () => {
+    setModalMode('add')
     setForm({
+      id: '',
       title: '',
       category: 'Bantuan Pangan',
       target: '',
@@ -72,9 +115,25 @@ export default function ProgramsModule({
     setShowAddModal(true)
   }
 
+  const handleOpenEdit = (prog) => {
+    setModalMode('edit')
+    setForm({
+      id: prog.id,
+      title: prog.title,
+      category: prog.category,
+      target: prog.target,
+      days: prog.days,
+      status: prog.status,
+      image: prog.image,
+      description: prog.description || ''
+    })
+    setShowAddModal(true)
+  }
+
   const handleDelete = (id, title) => {
     if (confirm(`Hapus program "${title}"?`)) {
       setPrograms((prev) => prev.filter((p) => p.id !== id))
+      if (selectedProgram?.id === id) setSelectedProgram(null)
       onShowToast('Program Dihapus', `Program "${title}" berhasil dihapus dari data lokal.`)
     }
   }
@@ -86,22 +145,55 @@ export default function ProgramsModule({
       return
     }
 
-    const newProg = {
-      id: `PG-${String(programs.length + 1).padStart(3, '0')}`,
-      title: form.title,
-      category: form.category,
-      target: Number(form.target),
-      collected: 0,
-      days: Number(form.days) || 30,
-      status: form.status,
-      image: form.image || 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85',
-      donors: 0,
-      description: form.description
-    }
+    if (modalMode === 'add') {
+      const newProg = {
+        id: `PG-${String(programs.length + 1).padStart(3, '0')}`,
+        title: form.title,
+        category: form.category,
+        target: Number(form.target),
+        collected: 0,
+        days: Number(form.days) || 30,
+        status: form.status,
+        image: form.image || 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85',
+        donors: 0,
+        description: form.description
+      }
 
-    setPrograms((prev) => [newProg, ...prev])
-    setShowAddModal(false)
-    onShowToast('Kampanye Dibuat', `Program "${newProg.title}" berhasil ditambahkan.`)
+      setPrograms((prev) => [newProg, ...prev])
+      setShowAddModal(false)
+      onShowToast('Kampanye Dibuat', `Program "${newProg.title}" berhasil ditambahkan.`)
+    } else {
+      setPrograms((prev) =>
+        prev.map((p) =>
+          p.id === form.id
+            ? {
+                ...p,
+                title: form.title,
+                category: form.category,
+                target: Number(form.target),
+                days: Number(form.days) || 0,
+                status: form.status,
+                image: form.image,
+                description: form.description
+              }
+            : p
+        )
+      )
+      if (selectedProgram?.id === form.id) {
+        setSelectedProgram((prev) => ({
+          ...prev,
+          title: form.title,
+          category: form.category,
+          target: Number(form.target),
+          days: Number(form.days) || 0,
+          status: form.status,
+          image: form.image,
+          description: form.description
+        }))
+      }
+      setShowAddModal(false)
+      onShowToast('Kampanye Diperbarui', `Program "${form.title}" berhasil diperbarui.`)
+    }
   }
 
   return (
@@ -109,11 +201,8 @@ export default function ProgramsModule({
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-forest">
-            <HeartHandshake size={14} /> Modul 2
-          </span>
-          <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-            Kelola Program Donasi / Kampanye Sedekah
+          <h2 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+            Program Donasi &amp; Kampanye Sedekah
           </h2>
           <p className="mt-1 text-xs text-muted sm:text-sm">
             Manajemen kampanye penggalangan dana, target dana sedekah, tenggat waktu, dan transparansi progres.
@@ -289,6 +378,23 @@ export default function ProgramsModule({
                     </button>
 
                     <div className="flex items-center gap-1">
+                      <a
+                        href={`/program/${p.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-forest transition"
+                        title="Lihat Tampilan Publik Donatur"
+                      >
+                        <ArrowUpRight size={15} />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(p)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-50 hover:text-forest"
+                        title="Edit Kampanye"
+                      >
+                        <Pencil size={15} />
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleDelete(p.id, p.title)}
@@ -306,23 +412,37 @@ export default function ProgramsModule({
         )}
       </div>
 
-      {/* Add Program Modal */}
+      {/* Add / Edit Program Modal */}
       {showAddModal && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-sm"
           onClick={() => setShowAddModal(false)}
         >
           <div
-            className="w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-lg font-extrabold text-ink">Buat Kampanye Donasi Baru</h3>
-              <p className="text-xs text-muted">
-                Tambahkan program penggalangan dana sedekah baru ke dalam sistem.
-              </p>
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-ink">
+                  {modalMode === 'edit' ? 'Edit Kampanye Donasi' : 'Buat Kampanye Donasi Baru'}
+                </h3>
+                <p className="text-xs text-muted">
+                  {modalMode === 'edit'
+                    ? 'Perbarui rincian target, kategori, status, dan deskripsi kampanye.'
+                    : 'Tambahkan program penggalangan dana sedekah baru ke dalam sistem.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                aria-label="Tutup modal"
+              >
+                <X size={18} />
+              </button>
             </div>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 text-xs">
@@ -395,14 +515,55 @@ export default function ProgramsModule({
               </div>
 
               <div>
-                <label className="block font-bold text-ink">URL Foto Dokumentasi Kampanye</label>
-                <input
-                  type="url"
-                  value={form.image}
-                  onChange={(e) => setForm({ ...form, image: e.target.value })}
-                  placeholder="https://..."
-                  className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
-                />
+                <label className="block font-bold text-ink mb-1.5">Foto Banner Kampanye</label>
+                
+                {/* Live Preview */}
+                {form.image && (
+                  <div className="relative mb-3 h-44 w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+                    <img
+                      src={form.image}
+                      alt="Preview Banner"
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute bottom-2.5 right-2.5 rounded-lg bg-black/65 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs shadow-xs">
+                      Live Preview Banner
+                    </span>
+                  </div>
+                )}
+
+                {/* Upload & Preset Options */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:border-forest hover:bg-emerald-50 hover:text-forest transition">
+                      <Upload size={14} />
+                      <span>Unggah File Foto</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageFileChange}
+                        className="hidden"
+                      />
+                    </label>
+                    <span className="text-[11px] text-muted">atau pilih foto preset:</span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRESET_BANNERS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setForm((prev) => ({ ...prev, image: preset.url }))}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                          form.image === preset.url
+                            ? 'bg-forest text-white'
+                            : 'border border-slate-200 bg-white text-slate-600 hover:border-forest hover:text-forest'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div>
@@ -429,7 +590,7 @@ export default function ProgramsModule({
                   type="submit"
                   className="rounded-xl bg-forest px-4 py-2 font-bold text-white shadow-md hover:bg-forest/90"
                 >
-                  Terbitkan Kampanye
+                  {modalMode === 'edit' ? 'Simpan Perubahan' : 'Terbitkan Kampanye'}
                 </button>
               </div>
             </form>
@@ -456,13 +617,25 @@ export default function ProgramsModule({
                 </span>
                 <h3 className="text-lg font-extrabold text-ink">{selectedProgram.title}</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedProgram(null)}
-                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X size={18} />
-              </button>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/program/${selectedProgram.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-forest hover:bg-emerald-100 transition shadow-xs"
+                  title="Lihat Tampilan Publik Donatur"
+                >
+                  <span>Halaman Donatur</span>
+                  <ArrowUpRight size={13} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProgram(null)}
+                  className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 space-y-4 text-xs">
@@ -527,6 +700,24 @@ export default function ProgramsModule({
                     <p className="text-center py-3 text-muted">Belum ada donasi untuk program ini.</p>
                   )}
                 </div>
+              </div>
+
+              {/* Action buttons inside detail modal */}
+              <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => handleDelete(selectedProgram.id, selectedProgram.title)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/50 px-3 py-2 font-bold text-rose-600 hover:bg-rose-100"
+                >
+                  <Trash2 size={14} /> Hapus Program
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenEdit(selectedProgram)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2 font-bold text-white shadow-md hover:bg-forest/90"
+                >
+                  <Pencil size={14} /> Edit Data Program
+                </button>
               </div>
             </div>
           </div>

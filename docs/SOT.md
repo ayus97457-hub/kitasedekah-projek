@@ -1,9 +1,14 @@
 # SOT — Source of Truth
-## Rancang Bangun Sistem Informasi Management Platform Kitasedekah.id Berbasis Web
+## Sistem Informasi Manajemen Platform Sedekah Berbasis Web dengan Payment Gateway Menggunakan React Vite dan Metode Prototyping pada Komunitas KitaSedekah.id Ciampea Kab. Bogor
 
 **Versi:** 1.0  
 **Status:** Baseline untuk tahap front-end prototype  
 **Prinsip:** SOT adalah sumber kebenaran utama. Implementasi tidak boleh menambah ruang lingkup tanpa persetujuan.
+
+## Identitas & Legalitas Entitas
+- **Subjek Penelitian / Komunitas:** Komunitas KitaSedekah.id (Ciampea, Kab. Bogor)
+- **Lembaga / Yayasan Pengayom (Legalitas):** Yayasan Pondok Pesantren Motivator Qur'an Islamic Boarding School (Ciampea, Kab. Bogor)
+- **Fokus Gerakan Filantropi:** Pengelolaan donasi & sedekah untuk santri tahfidz Al-Qur'an yatim/dhuafa, operasional dakwah pesantren, dan bantuan sosial kemasyarakatan di wilayah Ciampea Kab. Bogor.
 
 ## 1. Tujuan produk
 Membangun antarmuka web yang membantu Kitasedekah.id mengelola program donasi, transaksi, verifikasi pembayaran, penyaluran dana, laporan, dan konten publik secara terstruktur. Pengalaman publik berfokus pada kejelasan program, kemudahan simulasi donasi, dan transparansi kegiatan.

@@ -1,8 +1,10 @@
 import React, { useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Landmark, QrCode, CreditCard, Search, Filter, Download,
   CheckCircle2, XCircle, Clock3, AlertCircle, Eye, ShieldCheck,
-  Zap, ArrowUpRight, RefreshCw, Send, Check, X, FileText
+  Zap, ArrowUpRight, RefreshCw, Send, Check, X, FileText, Plus, Pencil, Trash2,
+  Clock, HeartHandshake, MessageSquare, Phone, ExternalLink, Share2, Smartphone
 } from 'lucide-react'
 import { rupiah, paymentChannels } from '../data'
 
@@ -10,15 +12,59 @@ const money = (n) => rupiah(n).replace(',00', '')
 
 export default function TransactionsGatewayModule({
   donations,
+  setDonations,
+  onAddDonation,
   onVerifyDonation,
+  programs = [],
   onShowToast
 }) {
-  const [activeTab, setActiveTab] = useState('history') // 'history' | 'gateway'
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const [activeTab, setActiveTab] = useState(
+    tabParam === 'verification' ? 'verification' : tabParam === 'gateway' ? 'gateway' : 'history'
+  )
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('Semua')
   const [channelFilter, setChannelFilter] = useState('Semua')
   const [selectedDonation, setSelectedDonation] = useState(null)
   const [selectedPendingId, setSelectedPendingId] = useState('')
+
+  // Verification proof & reject modal states
+  const [selectedProof, setSelectedProof] = useState(null)
+  const [rejectModal, setRejectModal] = useState(null)
+  const [rejectReason, setRejectReason] = useState('Bukti transfer tidak terbaca / tidak valid')
+
+  // WhatsApp Notification Modal states
+  const [waModalDonation, setWaModalDonation] = useState(null)
+  const [waTemplateType, setWaTemplateType] = useState('receipt') // 'receipt' | 'reminder' | 'distribution'
+  const [waCustomPhone, setWaCustomPhone] = useState('')
+  const [waCustomMessage, setWaCustomMessage] = useState('')
+  const [waSending, setWaSending] = useState(false)
+
+  // CRUD state
+  const [showManualModal, setShowManualModal] = useState(false)
+  const [editDonation, setEditDonation] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+
+  const [manualForm, setManualForm] = useState({
+    donor: '',
+    phone: '',
+    program: programs[0]?.title || '',
+    amount: '',
+    method: 'Kas Tunai Langsung',
+    status: 'Terverifikasi',
+    notes: ''
+  })
+
+  const [editForm, setEditForm] = useState({
+    id: '',
+    donor: '',
+    program: '',
+    amount: '',
+    status: '',
+    method: '',
+    notes: ''
+  })
   const [webhookLogs, setWebhookLogs] = useState([
     {
       id: 'EVT-9021',
@@ -81,6 +127,95 @@ export default function TransactionsGatewayModule({
     return donations.filter((d) => d.status === 'Menunggu')
   }, [donations])
 
+  const filteredPending = useMemo(() => {
+    return pendingDonations.filter((d) => {
+      const text = `${d.id} ${d.donor} ${d.program} ${d.method} ${d.gatewayRef || ''}`.toLowerCase()
+      return text.includes(query.toLowerCase())
+    })
+  }, [pendingDonations, query])
+
+  const handleApprove = (donation) => {
+    onVerifyDonation(donation.id, 'Terverifikasi')
+    if (selectedProof?.id === donation.id) setSelectedProof(null)
+  }
+
+  const handleConfirmReject = () => {
+    if (!rejectModal) return
+    onVerifyDonation(rejectModal.id, 'Ditolak')
+    if (onShowToast) {
+      onShowToast('Transaksi Ditolak', `Transaksi ${rejectModal.id} ditandai Ditolak (${rejectReason}).`)
+    }
+    if (selectedProof?.id === rejectModal.id) setSelectedProof(null)
+    setRejectModal(null)
+  }
+
+  // ── WhatsApp Notification Helpers ──
+  const generateWaMessage = (donation, templateType) => {
+    if (!donation) return ''
+    const org = "Komunitas KitaSedekah.id (Yayasan Ponpes Motivator Qur'an Ciampea Kab. Bogor)"
+    const nominal = money(donation.amount)
+    const donorName = donation.donor || 'Bpk/Ibu Donatur'
+
+    if (templateType === 'receipt') {
+      return `Assalamu'alaikum Warahmatullahi Wabarakatuh, Bpk/Ibu *${donorName}*.\n\nAlhamdulillah, dana sedekah Anda sebesar *${nominal}* untuk program:\n👉 *${donation.program}*\ntelah *terverifikasi sah* dan diterima oleh ${org}.\n\nJazakumullah khairan katsiran. Semoga Allah SWT melipatgandakan pahala kebaikan, menyucikan harta, dan melimpahkan keberkahan bagi Anda sekeluarga. Aamiin.\n\n📄 Unduh Tanda Terima Digital Resmi:\nhttps://kitasedekah.id/nota/${donation.id}\n\nSalam Takzim,\nPengurus KitaSedekah.id Ciampea`
+    }
+
+    if (templateType === 'reminder') {
+      return `Assalamu'alaikum Warahmatullahi Wabarakatuh, Bpk/Ibu *${donorName}*.\n\nPengingat niat baik sedekah Anda sebesar *${nominal}* untuk program:\n👉 *${donation.program}*\nMetode: *${donation.method}*\n\nBatas waktu transaksi akan segera berakhir. Silakan selesaikan pembayaran pada tautan berikut:\nhttps://kitasedekah.id/bayar/${donation.id}\n\nTerima kasih telah membersamai dakwah Al-Qur'an dan santri tahfidz di Ciampea.`
+    }
+
+    return `Assalamu'alaikum Warahmatullahi Wabarakatuh, Bpk/Ibu *${donorName}*.\n\n📢 *Kabar Kebaikan Penyaluran Sedekah*\nAlhamdulillah amanah sedekah Anda pada program *${donation.program}* telah direalisasikan untuk santri tahfidz dan masyarakat dhuafa di wilayah Ciampea, Kab. Bogor.\n\nDokumentasi kegiatan dan Berita Acara Serah Terima (BAST) resmi berstempel yayasan dapat dilihat di:\nhttps://kitasedekah.id/laporan\n\nTerima kasih atas kebaikan yang terus mengalir.`
+  }
+
+  const handleOpenWaModal = (donation, defaultType = null) => {
+    const type = defaultType || (donation.status === 'Menunggu' ? 'reminder' : 'receipt')
+    setWaModalDonation(donation)
+    setWaTemplateType(type)
+    const phone = donation.phone || donation.contact || '0812-3456-7890'
+    setWaCustomPhone(phone)
+    setWaCustomMessage(generateWaMessage(donation, type))
+  }
+
+  const handleChangeWaTemplate = (type) => {
+    setWaTemplateType(type)
+    if (waModalDonation) {
+      setWaCustomMessage(generateWaMessage(waModalDonation, type))
+    }
+  }
+
+  const handleSendDirectWa = () => {
+    if (!waModalDonation) return
+    const cleanPhone = waCustomPhone.replace(/[^0-9]/g, '')
+    const formatted = cleanPhone.startsWith('0') ? '62' + cleanPhone.slice(1) : cleanPhone
+    window.open(`https://wa.me/${formatted}?text=${encodeURIComponent(waCustomMessage)}`, '_blank')
+    if (onShowToast) {
+      onShowToast('Membuka WhatsApp', `Membuka obrolan WhatsApp untuk ${waModalDonation.donor}.`)
+    }
+  }
+
+  const handleSendGatewayWa = () => {
+    if (!waModalDonation) return
+    setWaSending(true)
+    setTimeout(() => {
+      setWaSending(false)
+      const targetId = waModalDonation.id
+      const targetPhone = waCustomPhone
+      const targetName = waModalDonation.donor
+      if (setDonations) {
+        setDonations((prev) =>
+          prev.map((d) => (d.id === targetId ? { ...d, waNotified: true, phone: targetPhone } : d))
+        )
+      }
+      setWaModalDonation(null)
+      if (onShowToast) {
+        onShowToast(
+          'WhatsApp Terkirim',
+          `Pesan resmi berhasil dikirimkan ke nomor ${targetPhone} (${targetName}) via Fonnte Gateway API Sandbox.`
+        )
+      }
+    }, 800)
+  }
+
   // Trigger simulated payment gateway webhook (Instant Settlement)
   const handleTriggerWebhook = () => {
     const targetId = selectedPendingId || (pendingDonations[0] ? pendingDonations[0].id : null)
@@ -119,52 +254,190 @@ export default function TransactionsGatewayModule({
     onShowToast('Ekspor Transaksi', 'Data mutasi donasi format CSV siap diunduh (Simulasi).')
   }
 
+  const handleOpenManual = () => {
+    setManualForm({
+      donor: '',
+      phone: '',
+      program: programs[0]?.title || '',
+      amount: '',
+      method: 'Kas Tunai Langsung',
+      status: 'Terverifikasi',
+      notes: ''
+    })
+    setShowManualModal(true)
+  }
+
+  const handleSaveManual = (e) => {
+    e.preventDefault()
+    if (!manualForm.donor.trim() || !manualForm.amount || !manualForm.program) {
+      onShowToast('Validasi Gagal', 'Harap isi nama donatur, program tujuan, dan nominal donasi.')
+      return
+    }
+
+    const newId = `KS-${Math.floor(10000 + Math.random() * 90000)}`
+    const newDonation = {
+      id: newId,
+      donor: manualForm.donor.trim(),
+      program: manualForm.program,
+      amount: Number(manualForm.amount),
+      date: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      method: manualForm.method,
+      channel: manualForm.method === 'Kas Tunai Langsung' ? 'offline' : 'manual_transfer',
+      gatewayRef: `MANUAL-${Math.floor(100000 + Math.random() * 900000)}`,
+      gatewayStatus: manualForm.status === 'Terverifikasi' ? 'Settlement' : 'Pending',
+      status: manualForm.status,
+      notes: manualForm.notes.trim() || 'Penerimaan donasi langsung/offline'
+    }
+
+    if (onAddDonation) {
+      onAddDonation(newDonation)
+    } else if (setDonations) {
+      setDonations((prev) => [newDonation, ...prev])
+    }
+    setShowManualModal(false)
+    onShowToast('Transaksi Disimpan', `Donasi ${money(newDonation.amount)} dari ${newDonation.donor} berhasil dicatat.`)
+  }
+
+  const handleOpenEdit = (donation) => {
+    setEditForm({
+      id: donation.id,
+      donor: donation.donor,
+      program: donation.program,
+      amount: donation.amount,
+      status: donation.status,
+      method: donation.method,
+      notes: donation.notes || ''
+    })
+    setEditDonation(donation)
+  }
+
+  const handleSaveEdit = (e) => {
+    e.preventDefault()
+    if (!editForm.donor.trim() || !editForm.amount) {
+      onShowToast('Validasi Gagal', 'Harap isi nama donatur dan nominal.')
+      return
+    }
+
+    if (setDonations) {
+      setDonations((prev) =>
+        prev.map((d) =>
+          d.id === editForm.id
+            ? {
+                ...d,
+                donor: editForm.donor.trim(),
+                program: editForm.program,
+                amount: Number(editForm.amount),
+                status: editForm.status,
+                method: editForm.method,
+                notes: editForm.notes
+              }
+            : d
+        )
+      )
+    }
+    if (selectedDonation?.id === editForm.id) {
+      setSelectedDonation((prev) => ({
+        ...prev,
+        donor: editForm.donor.trim(),
+        program: editForm.program,
+        amount: Number(editForm.amount),
+        status: editForm.status,
+        method: editForm.method,
+        notes: editForm.notes
+      }))
+    }
+    setEditDonation(null)
+    onShowToast('Transaksi Diperbarui', `Data transaksi ${editForm.id} berhasil diperbarui.`)
+  }
+
+  const handleDeleteDonation = () => {
+    if (!deleteTarget) return
+    if (setDonations) {
+      setDonations((prev) => prev.filter((d) => d.id !== deleteTarget.id))
+    }
+    if (selectedDonation?.id === deleteTarget.id) setSelectedDonation(null)
+    onShowToast('Transaksi Dihapus', `Transaksi ${deleteTarget.id} berhasil dihapus dari data.`)
+    setDeleteTarget(null)
+  }
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-forest">
-            <Landmark size={14} /> Modul 3
+            <Landmark size={14} /> Modul 3 · Manajemen Finansial
           </span>
           <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-            Modul Transaksi & Payment Gateway
+            Transaksi &amp; Payment Gateway
           </h2>
           <p className="mt-1 text-xs text-muted sm:text-sm">
-            Pantau arus transaksi donasi, saluran payment gateway resmi (QRIS, VA Bank, E-Wallet), dan simulator webhook settlement.
+            Pantau arus transaksi donasi masuk, saluran payment gateway resmi (QRIS, VA Bank), dan verifikasi transfer manual donatur.
           </p>
         </div>
 
-        {/* Tab switch */}
-        <div className="flex items-center rounded-xl bg-slate-100 p-1">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveTab('history')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-              activeTab === 'history'
-                ? 'bg-white text-forest shadow-sm'
-                : 'text-slate-600 hover:text-ink'
-            }`}
+            onClick={handleOpenManual}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-900/15 hover:bg-forest/90"
           >
-            Riwayat Transaksi
+            <Plus size={15} />
+            <span>Catat Donasi Manual</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('gateway')}
-            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-              activeTab === 'gateway'
-                ? 'bg-white text-forest shadow-sm'
-                : 'text-slate-600 hover:text-ink'
-            }`}
-          >
-            <Zap size={13} className="text-amber-500" />
-            <span>Gateway Sandbox</span>
-            {stats.pendingCount > 0 && (
-              <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[9px] text-white">
-                {stats.pendingCount}
-              </span>
-            )}
-          </button>
+
+          {/* Tab switch */}
+          <div className="flex items-center rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('history')
+                setSearchParams({ tab: 'history' })
+              }}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                activeTab === 'history'
+                  ? 'bg-white text-forest shadow-sm'
+                  : 'text-slate-600 hover:text-ink'
+              }`}
+            >
+              Semua Transaksi
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('verification')
+                setSearchParams({ tab: 'verification' })
+              }}
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                activeTab === 'verification'
+                  ? 'bg-white text-forest shadow-sm'
+                  : 'text-slate-600 hover:text-ink'
+              }`}
+            >
+              <Clock size={13} className="text-amber-500" />
+              <span>Perlu Verifikasi</span>
+              {stats.pendingCount > 0 && (
+                <span className="grid h-4 min-w-[16px] place-items-center rounded-full bg-amber-500 px-1 text-[9px] font-black text-white">
+                  {stats.pendingCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('gateway')
+                setSearchParams({ tab: 'gateway' })
+              }}
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                activeTab === 'gateway'
+                  ? 'bg-white text-forest shadow-sm'
+                  : 'text-slate-600 hover:text-ink'
+              }`}
+            >
+              <Zap size={13} className="text-purple-600" />
+              <span>Gateway Sandbox</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -271,7 +544,18 @@ export default function TransactionsGatewayModule({
                           <p className="text-[11px] text-muted">{d.date}</p>
                         </td>
                         <td className="px-4 py-3.5">
-                          <p className="font-bold text-slate-900">{d.donor}</p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-bold text-slate-900">{d.donor}</p>
+                            {d.waNotified && (
+                              <span
+                                className="inline-flex items-center gap-0.5 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800"
+                                title="Notifikasi WhatsApp Resmi Terkirim"
+                              >
+                                <Check size={10} className="text-emerald-700" /> WA
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-400 font-mono">{d.phone || d.contact || '08xx-xxxx-xxxx'}</p>
                           {d.notes && <p className="text-[11px] text-muted italic line-clamp-1">"{d.notes}"</p>}
                         </td>
                         <td className="px-4 py-3.5">
@@ -316,25 +600,39 @@ export default function TransactionsGatewayModule({
                             >
                               <Eye size={14} />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenWaModal(d)}
+                              className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-1.5 text-forest hover:bg-emerald-100 transition"
+                              title="Kirim Notifikasi WhatsApp Resmi"
+                            >
+                              <MessageSquare size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(d)}
+                              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:border-emerald-500 hover:text-forest"
+                              title="Edit Transaksi"
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(d)}
+                              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:border-rose-400 hover:text-rose-600"
+                              title="Hapus Transaksi"
+                            >
+                              <Trash2 size={14} />
+                            </button>
                             {d.status === 'Menunggu' && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => onVerifyDonation(d.id, 'Terverifikasi')}
-                                  className="rounded-lg bg-emerald-50 border border-emerald-200 p-1.5 text-emerald-700 hover:bg-emerald-100"
-                                  title="Setujui Pembayaran"
-                                >
-                                  <Check size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onVerifyDonation(d.id, 'Ditolak')}
-                                  className="rounded-lg bg-rose-50 border border-rose-200 p-1.5 text-rose-700 hover:bg-rose-100"
-                                  title="Tolak Transaksi"
-                                >
-                                  <X size={14} />
-                                </button>
-                              </>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedProof(d)}
+                                className="rounded-lg bg-amber-50 border border-amber-200 p-1.5 text-amber-700 hover:bg-amber-100"
+                                title="Periksa Bukti & Otorisasi"
+                              >
+                                <ShieldCheck size={14} />
+                              </button>
                             )}
                           </div>
                         </td>
@@ -346,8 +644,123 @@ export default function TransactionsGatewayModule({
             </div>
           </div>
         </div>
+      ) : activeTab === 'verification' ? (
+        /* TAB 2: PERLU VERIFIKASI (ANTREAN BUKTI TRANSFER) */
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-soft sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1">
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari ID transaksi, nama donatur, atau program donasi..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-10 pr-3 text-xs outline-none focus:border-forest focus:bg-white"
+              />
+            </div>
+            <div className="text-xs text-slate-600 font-medium">
+              Menampilkan <span className="font-bold text-ink">{filteredPending.length}</span> transaksi menunggu verifikasi
+            </div>
+          </div>
+
+          <div className="space-y-3.5">
+            {filteredPending.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-12 text-center text-muted">
+                <CheckCircle2 size={36} className="mx-auto mb-2 text-emerald-400" />
+                <p className="font-bold text-ink">Semua transaksi donasi sudah terverifikasi!</p>
+                <p className="mt-1 text-xs text-muted">Tidak ada antrean transfer yang menunggu verifikasi saat ini.</p>
+              </div>
+            ) : (
+              filteredPending.map((d) => (
+                <div
+                  key={d.id}
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-soft transition hover:border-slate-300 md:flex-row md:items-center"
+                >
+                  {/* Left Column: ID & Donor Info */}
+                  <div className="flex items-start gap-4">
+                    <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-600 border border-amber-200">
+                      <Clock size={22} />
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-black text-ink">{d.id}</span>
+                        <span className="text-slate-300">·</span>
+                        <span className="text-xs text-muted">{d.date}</span>
+                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          {d.status}
+                        </span>
+                      </div>
+
+                      <h3 className="mt-1 text-base font-extrabold text-ink">{d.donor}</h3>
+                      <p className="font-mono text-[10px] text-slate-400">{d.phone || d.contact || '08xx-xxxx-xxxx'}</p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        Untuk Program: <span className="font-semibold text-slate-800">{d.program}</span>
+                      </p>
+                      {d.notes && (
+                        <p className="mt-1 text-xs italic text-slate-500">
+                          Doa/Pesan: "{d.notes}"
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Middle Column: Payment Details */}
+                  <div className="flex flex-col rounded-xl bg-slate-50 p-3 text-xs md:min-w-[200px]">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                      Nominal Sedekah
+                    </span>
+                    <span className="text-lg font-extrabold text-forest">{money(d.amount)}</span>
+                    <span className="mt-0.5 font-medium text-slate-600">{d.method}</span>
+                    <span className="font-mono text-[10px] text-muted">{d.gatewayRef || 'Manual Transfer'}</span>
+                  </div>
+
+                  {/* Right Column: Actions */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenWaModal(d, 'reminder')}
+                      className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-forest hover:bg-emerald-100 transition"
+                      title="Kirim Notifikasi WhatsApp"
+                    >
+                      <MessageSquare size={14} />
+                      <span>Chat WA</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProof(d)}
+                      className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Eye size={14} />
+                      <span>Bukti Transfer</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setRejectModal(d)}
+                      className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600 hover:bg-rose-100 transition"
+                    >
+                      <XCircle size={14} />
+                      <span>Tolak</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleApprove(d)}
+                      className="flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2 text-xs font-bold text-white shadow-md shadow-emerald-900/15 hover:bg-forest/90 transition"
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>Setujui Transaksi</span>
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
       ) : (
-        /* TAB 2: GATEWAY SANDBOX & SIMULATOR */
+        /* TAB 3: GATEWAY SANDBOX & SIMULATOR */
         <div className="space-y-6">
           {/* Simulator Action Widget */}
           <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/70 via-white to-amber-50/40 p-5 shadow-soft">
@@ -464,7 +877,7 @@ export default function TransactionsGatewayModule({
           onClick={() => setSelectedDonation(null)}
         >
           <div
-            className="w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
@@ -561,6 +974,615 @@ export default function TransactionsGatewayModule({
                   </button>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal Catat Donasi Manual / Offline ── */}
+      {showManualModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          onClick={() => setShowManualModal(false)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-ink">Catat Donasi Manual / Offline</h3>
+                <p className="text-xs text-muted">
+                  Pencatatan sedekah langsung ke kantor atau transfer rekening bank manual.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowManualModal(false)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveManual} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-ink">Nama Donatur / Mustahiq</label>
+                <input
+                  type="text"
+                  required
+                  value={manualForm.donor}
+                  onChange={(e) => setManualForm({ ...manualForm, donor: e.target.value })}
+                  placeholder="Misal: Bapak H. Hendra / Hamba Allah"
+                  className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block font-bold text-ink">Program Donasi Dituju</label>
+                  <select
+                    value={manualForm.program}
+                    onChange={(e) => setManualForm({ ...manualForm, program: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest bg-white"
+                  >
+                    {programs.map((p) => (
+                      <option key={p.id} value={p.title}>{p.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-ink">Nominal Sedekah (Rp)</label>
+                  <input
+                    type="number"
+                    required
+                    min="10000"
+                    step="10000"
+                    value={manualForm.amount}
+                    onChange={(e) => setManualForm({ ...manualForm, amount: e.target.value })}
+                    placeholder="Contoh: 500000"
+                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block font-bold text-ink">Metode Pembayaran</label>
+                  <select
+                    value={manualForm.method}
+                    onChange={(e) => setManualForm({ ...manualForm, method: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest bg-white"
+                  >
+                    <option value="Kas Tunai Langsung">Kas Tunai Langsung</option>
+                    <option value="BCA Virtual Account">BCA Virtual Account</option>
+                    <option value="Mandiri Virtual Account">Mandiri Virtual Account</option>
+                    <option value="BRI Virtual Account">BRI Virtual Account</option>
+                    <option value="QRIS Dinamis">QRIS Dinamis</option>
+                    <option value="Transfer Manual Rekening">Transfer Manual Rekening</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-ink">Status Verifikasi Awal</label>
+                  <select
+                    value={manualForm.status}
+                    onChange={(e) => setManualForm({ ...manualForm, status: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest bg-white"
+                  >
+                    <option value="Terverifikasi">Langsung Terverifikasi (Diterima)</option>
+                    <option value="Menunggu">Menunggu Konfirmasi Bukti</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-ink">Pesan / Doa dari Donatur</label>
+                <textarea
+                  rows={2}
+                  value={manualForm.notes}
+                  onChange={(e) => setManualForm({ ...manualForm, notes: e.target.value })}
+                  placeholder="Doa untuk orang tua, sedekah subuh, hajat..."
+                  className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest resize-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowManualModal(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-forest px-5 py-2 font-bold text-white shadow-md hover:bg-forest/90"
+                >
+                  Simpan Transaksi
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal Edit Transaksi ── */}
+      {editDonation && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          onClick={() => setEditDonation(null)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-ink">Edit Transaksi {editDonation.id}</h3>
+                <p className="text-xs text-muted">Perbarui data donatur, nominal, atau status verifikasi.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditDonation(null)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-ink">Nama Donatur</label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.donor}
+                  onChange={(e) => setEditForm({ ...editForm, donor: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block font-bold text-ink">Program Donasi</label>
+                  <select
+                    value={editForm.program}
+                    onChange={(e) => setEditForm({ ...editForm, program: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest bg-white"
+                  >
+                    {programs.map((p) => (
+                      <option key={p.id} value={p.title}>{p.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-ink">Nominal Sedekah (Rp)</label>
+                  <input
+                    type="number"
+                    required
+                    min="10000"
+                    step="5000"
+                    value={editForm.amount}
+                    onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block font-bold text-ink">Status Transaksi</label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest bg-white"
+                  >
+                    <option value="Terverifikasi">Terverifikasi</option>
+                    <option value="Menunggu">Menunggu</option>
+                    <option value="Ditolak">Ditolak</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-ink">Metode Pembayaran</label>
+                  <input
+                    type="text"
+                    value={editForm.method}
+                    onChange={(e) => setEditForm({ ...editForm, method: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-ink">Catatan / Doa Donatur</label>
+                <textarea
+                  rows={2}
+                  value={editForm.notes}
+                  onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest resize-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditDonation(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-forest px-5 py-2 font-bold text-white shadow-md hover:bg-forest/90"
+                >
+                  Simpan Perubahan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal Konfirmasi Hapus Transaksi ── */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
+            <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-rose-50">
+              <Trash2 size={22} className="text-rose-500" />
+            </div>
+            <h3 className="text-base font-black text-ink">Hapus Transaksi Ini?</h3>
+            <p className="mt-1 text-xs text-muted">
+              Transaksi <span className="font-bold text-ink">{deleteTarget.id}</span> ({money(deleteTarget.amount)}) atas nama <span className="font-bold text-ink">{deleteTarget.donor}</span> akan dihapus dari data.
+            </p>
+            <div className="mt-5 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-xl border border-slate-200 px-5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteDonation}
+                className="rounded-xl bg-rose-500 px-5 py-2 text-xs font-bold text-white transition hover:bg-rose-600"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ── Modal Bukti Transfer Simulasi ── */}
+      {selectedProof && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={() => setSelectedProof(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 p-4">
+              <div>
+                <h3 className="text-sm font-extrabold text-ink">Bukti Konfirmasi Transfer</h3>
+                <p className="text-[11px] text-muted font-mono">{selectedProof.id} · {selectedProof.gatewayRef}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedProof(null)}
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Simulated Receipt Preview */}
+            <div className="p-5 text-xs space-y-4">
+              <div className="rounded-2xl border-2 border-dashed border-emerald-200 bg-emerald-50/40 p-5 text-center">
+                <div className="mx-auto mb-2 grid h-12 w-12 place-items-center rounded-2xl bg-white shadow-sm text-forest">
+                  <ShieldCheck size={28} />
+                </div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted">Struk Transfer Resmi Bank</p>
+                <p className="text-2xl font-black text-forest mt-1">{money(selectedProof.amount)}</p>
+                <p className="text-[11px] text-slate-500 mt-1">{selectedProof.date}</p>
+
+                <div className="mt-4 space-y-2 border-t border-emerald-100 pt-3 text-left">
+                  <div className="flex justify-between">
+                    <span className="text-muted">Pengirim / Donatur:</span>
+                    <span className="font-bold text-ink">{selectedProof.donor}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">Metode Pembayaran:</span>
+                    <span className="font-bold text-ink">{selectedProof.method}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">Program Tujuan:</span>
+                    <span className="font-bold text-ink truncate max-w-[200px]">{selectedProof.program}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">Status Transaksi:</span>
+                    <span className={`font-bold ${selectedProof.status === 'Terverifikasi' ? 'text-emerald-700' : selectedProof.status === 'Menunggu' ? 'text-amber-700' : 'text-rose-700'}`}>
+                      {selectedProof.status}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {selectedProof.status === 'Menunggu' && (
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRejectModal(selectedProof)
+                    }}
+                    className="flex-1 rounded-xl border border-rose-200 bg-rose-50 py-2.5 font-bold text-rose-700 hover:bg-rose-100"
+                  >
+                    Tolak
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleApprove(selectedProof)
+                      setSelectedProof(null)
+                    }}
+                    className="flex-1 rounded-xl bg-forest py-2.5 font-bold text-white shadow-md hover:bg-forest/90"
+                  >
+                    Setujui Transaksi
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal Alasan Penolakan ── */}
+      {rejectModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={() => setRejectModal(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-rose-50 text-rose-600">
+              <XCircle size={24} />
+            </div>
+            <h3 className="text-center text-base font-extrabold text-ink">Tolak Transaksi {rejectModal.id}?</h3>
+            <p className="mt-1 text-center text-xs text-muted">
+              Pilih alasan penolakan bukti transaksi donatur {rejectModal.donor}.
+            </p>
+
+            <div className="mt-4 space-y-2 text-xs">
+              {[
+                'Bukti transfer tidak terbaca / tidak valid',
+                'Nominal transfer tidak sesuai tagihan',
+                'Duplikasi / transaksi fiktif',
+                'Mutasi rekening bank tidak ditemukan'
+              ].map((reason) => (
+                <label
+                  key={reason}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-2.5 transition ${
+                    rejectReason === reason
+                      ? 'border-rose-400 bg-rose-50/50 font-semibold text-rose-900'
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="rejectReason"
+                    value={reason}
+                    checked={rejectReason === reason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    className="text-rose-600 focus:ring-rose-500"
+                  />
+                  <span>{reason}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectModal(null)}
+                className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmReject}
+                className="flex-1 rounded-xl bg-rose-600 py-2 text-xs font-bold text-white hover:bg-rose-700 shadow-md"
+              >
+                Konfirmasi Tolak
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Modal Notifikasi WhatsApp Resmi ── */}
+      {waModalDonation && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={() => setWaModalDonation(null)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header: WhatsApp Green Bar */}
+            <div className="bg-[#075e54] text-white p-4 sm:p-5 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="grid h-10 w-10 place-items-center rounded-2xl bg-[#128c7e] text-white shadow-inner">
+                  <MessageSquare size={22} className="fill-white" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold flex items-center gap-1.5">
+                    <span>Notifikasi WhatsApp Resmi</span>
+                    <span className="rounded bg-emerald-400/30 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-emerald-100">
+                      Fonnte API Sandbox
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-emerald-100/80">
+                    Ponpes Motivator Qur'an · Ciampea Kab. Bogor
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaModalDonation(null)}
+                className="rounded-xl p-1 text-emerald-200 hover:bg-white/10 hover:text-white transition"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 text-xs space-y-4">
+              {/* Target Donatur & Phone info */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-muted">ID Transaksi:</span>
+                  <span className="font-mono font-bold text-ink">{waModalDonation.id}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-muted">Nama Donatur:</span>
+                  <span className="font-bold text-slate-800">{waModalDonation.donor}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-muted">Program &amp; Nominal:</span>
+                  <span className="font-bold text-forest">
+                    {money(waModalDonation.amount)} · {waModalDonation.program}
+                  </span>
+                </div>
+
+                <div className="pt-2 border-t border-slate-200">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Nomor WhatsApp Penerima:
+                  </label>
+                  <div className="relative">
+                    <Phone size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={waCustomPhone}
+                      onChange={(e) => setWaCustomPhone(e.target.value)}
+                      placeholder="08xxxxxxxxxx"
+                      className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs font-mono font-bold text-ink outline-none focus:border-forest"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Template Message Selector */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                  Pilih Format Pesan WhatsApp:
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleChangeWaTemplate('receipt')}
+                    className={`rounded-xl border p-2 text-center transition ${
+                      waTemplateType === 'receipt'
+                        ? 'border-emerald-600 bg-emerald-50 text-forest font-bold'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="text-[11px]">Tanda Terima &amp; Doa</p>
+                    <span className="text-[9px] text-muted">Settlement Sah</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeWaTemplate('reminder')}
+                    className={`rounded-xl border p-2 text-center transition ${
+                      waTemplateType === 'reminder'
+                        ? 'border-emerald-600 bg-emerald-50 text-forest font-bold'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="text-[11px]">Pengingat Bayar</p>
+                    <span className="text-[9px] text-muted">Batas Waktu VA</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeWaTemplate('distribution')}
+                    className={`rounded-xl border p-2 text-center transition ${
+                      waTemplateType === 'distribution'
+                        ? 'border-emerald-600 bg-emerald-50 text-forest font-bold'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="text-[11px]">Kabar Penyaluran</p>
+                    <span className="text-[9px] text-muted">BAST Santri</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* WhatsApp Chat Bubble Live Preview */}
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <span className="text-[11px] font-bold text-slate-700">Pratinjau Layar WhatsApp:</span>
+                  <span className="text-[10px] text-muted font-mono">Enkripsi End-to-End</span>
+                </div>
+                <div className="rounded-2xl bg-[#efeae2] p-3 border border-slate-300/80 shadow-inner">
+                  <div className="ml-auto max-w-[92%] rounded-xl rounded-tr-none bg-[#dcf8c6] p-3 shadow-xs text-[11px] leading-relaxed text-slate-800 whitespace-pre-line border border-emerald-200/50">
+                    {waCustomMessage}
+                    <div className="mt-1 flex items-center justify-end gap-1 text-[9px] text-slate-400 font-sans">
+                      <span>Baru saja</span>
+                      <span className="text-[#34b7f1] font-bold">✓✓</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-col sm:flex-row items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setWaModalDonation(null)}
+                  className="w-full sm:w-auto rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSendDirectWa}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-4 py-2 text-xs font-bold text-forest hover:bg-emerald-50 shadow-xs transition"
+                >
+                  <ExternalLink size={14} />
+                  <span>Buka di Web / App WA</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={waSending}
+                  onClick={handleSendGatewayWa}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-forest px-4 py-2 text-xs font-bold text-white shadow-md shadow-emerald-950/15 hover:bg-forest/90 transition disabled:opacity-60"
+                >
+                  {waSending ? (
+                    <>
+                      <RefreshCw size={14} className="animate-spin" />
+                      <span>Mengirim via Gateway...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send size={14} />
+                      <span>Simulasi Kirim Otomatis (Fonnte API)</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 # Kitasedekah.id — Management Platform
 
-Prototype front-end untuk **Rancang Bangun Sistem Informasi Management Platform Kitasedekah.id Berbasis Web** dengan struktur 6 modul terpadu.
+Prototype sistem untuk **Sistem Informasi Manajemen Platform Sedekah Berbasis Web dengan Payment Gateway Menggunakan React Vite dan Metode Prototyping pada Komunitas KitaSedekah.id Ciampea Kab. Bogor** dengan struktur 7 modul terpadu.
 
 ## Teknologi
 - **Framework**: React 18 + Vite 6
