@@ -1,8 +1,8 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useCallback } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { CheckCircle2, X } from 'lucide-react'
 
-// Data
+// Data & API
 import {
   initialUsers,
   programs as seedPrograms,
@@ -12,6 +12,7 @@ import {
   articles as seedArticles,
   rupiah
 } from './data'
+import { donationApi, publicApi, userApi } from './services/api'
 
 // Auth
 import { useAuth } from './context/AuthContext'
@@ -61,59 +62,105 @@ export default function App() {
     setTimeout(() => setToast(null), 4500)
   }
 
+  const refreshPublicData = useCallback(async () => {
+    try {
+      const [progRes, distRes, actRes, artRes] = await Promise.all([
+        publicApi.programs(),
+        publicApi.distributions(),
+        publicApi.activities(),
+        publicApi.articles(),
+      ])
+      if (Array.isArray(progRes.data)) setPrograms(progRes.data)
+      if (Array.isArray(distRes.data)) setDistributions(distRes.data)
+      if (Array.isArray(actRes.data)) setActivities(actRes.data)
+      if (Array.isArray(artRes.data)) setArticles(artRes.data)
+    } catch {
+      // Tetap gunakan fallback data lokal jika backend belum dijalankan
+    }
+  }, [])
+
+  useEffect(() => {
+    refreshPublicData()
+  }, [refreshPublicData])
+
+  useEffect(() => {
+    if (!currentUser) return
+    userApi.list()
+      .then((res) => {
+        if (Array.isArray(res.data)) setUsers(res.data)
+      })
+      .catch(() => {})
+
+    if (currentUser.role === 'Admin Sedekah') {
+      donationApi.list()
+        .then((res) => {
+          if (Array.isArray(res.data)) setDonations(res.data)
+        })
+        .catch(() => {})
+    }
+    if (currentUser.role === 'Admin Konten') {
+      publicApi.articles()
+        .then((res) => {
+          if (Array.isArray(res.data)) setArticles(res.data)
+        })
+        .catch(() => {})
+    }
+  }, [currentUser])
+
   const pendingCount = useMemo(
     () => donations.filter((d) => d.status === 'Menunggu').length,
     [donations]
   )
 
-  const handleVerifyDonation = (donationId, newStatus) => {
-    let affectedDonation = null
-    setDonations((prev) =>
-      prev.map((d) => {
-        if (d.id === donationId) {
-          affectedDonation = { ...d, status: newStatus }
-          return affectedDonation
-        }
-        return d
-      })
-    )
-    if (newStatus === 'Terverifikasi') {
-      const target = donations.find((d) => d.id === donationId)
-      if (target) {
-        setPrograms((prev) =>
-          prev.map((p) => {
-            if (p.title === target.program) {
-              return {
-                ...p,
-                collected: (p.collected || 0) + (target.amount || 0),
-                donors: (p.donors || 0) + 1
-              }
-            }
-            return p
-          })
-        )
+  const handleVerifyDonation = async (donationId, newStatus, options = {}) => {
+    try {
+      let updatedDonation = null
+      if (options.isPublicSimulate) {
+        const action = newStatus === 'Terverifikasi' ? 'settlement' : 'expired'
+        const res = await donationApi.simulatePayment(donationId, action)
+        updatedDonation = res.data
+      } else {
+        const res = await donationApi.verify(donationId, newStatus, options.rejectionReason || null)
+        updatedDonation = res.data
       }
-      showToast('Verifikasi Berhasil', `Transaksi ${donationId} disetujui.`)
-    } else {
-      showToast('Transaksi Ditolak', `Transaksi ${donationId} telah ditandai Ditolak.`)
+
+      if (updatedDonation) {
+        setDonations((prev) => {
+          const exists = prev.some((d) => d.id === updatedDonation.id)
+          return exists
+            ? prev.map((d) => (d.id === updatedDonation.id ? updatedDonation : d))
+            : [updatedDonation, ...prev]
+        })
+        await refreshPublicData()
+      }
+
+      if (newStatus === 'Terverifikasi') {
+        showToast('Verifikasi Berhasil', `Transaksi ${donationId} disetujui.`)
+      } else {
+        showToast('Transaksi Ditolak', `Transaksi ${donationId} telah ditandai Ditolak.`)
+      }
+      return updatedDonation
+    } catch (error) {
+      showToast('Gagal Memproses', error.message || `Gagal memproses transaksi ${donationId}.`)
+      throw error
     }
   }
 
-  const handleAddDonation = (newDonation) => {
-    setDonations((prev) => [newDonation, ...prev])
-    if (newDonation.status === 'Terverifikasi') {
-      setPrograms((prev) =>
-        prev.map((p) => {
-          if (p.title === newDonation.program) {
-            return {
-              ...p,
-              collected: (p.collected || 0) + (newDonation.amount || 0),
-              donors: (p.donors || 0) + 1
-            }
-          }
-          return p
-        })
-      )
+  const handleAddDonation = async (newDonation) => {
+    try {
+      const isManualAdmin = newDonation.status === 'Terverifikasi'
+      const res = isManualAdmin
+        ? await donationApi.createManual(newDonation)
+        : await donationApi.createPublic(newDonation)
+      const created = res.data
+      setDonations((prev) => [created, ...prev])
+      if (created.status === 'Terverifikasi') {
+        await refreshPublicData()
+      }
+      return created
+    } catch (error) {
+      showToast('Gagal Membuat Donasi', error.message || 'Terjadi kesalahan saat menyimpan donasi.')
+      return null
     }
   }
 

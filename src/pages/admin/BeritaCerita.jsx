@@ -4,6 +4,7 @@ import {
   Pencil, Trash2, Eye, X, CheckCircle2, FileText,
   Sparkles, ExternalLink, Image as ImageIcon, Upload
 } from 'lucide-react'
+import { contentApi } from '../../services/api'
 
 const CATEGORIES = ['Semua', 'Kabar Penyaluran', 'Inspirasi', 'Kisah Penerima', 'Pengumuman']
 const STATUS_OPTIONS = ['Semua', 'Terbit', 'Draft']
@@ -94,7 +95,7 @@ export default function BeritaCerita({
     return err
   }
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault()
     const err = validate()
     if (Object.keys(err).length > 0) {
@@ -102,33 +103,40 @@ export default function BeritaCerita({
       return
     }
 
-    if (modalMode === 'add') {
-      const newArticle = {
-        ...form,
-        id: `ART-${String(articles.length + 1).padStart(3, '0')}`,
-        views: 0,
-        date: form.date || new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+    try {
+      if (modalMode === 'add') {
+        const res = await contentApi.createArticle(form)
+        const newArticle = res.data
+        setArticles((prev) => [newArticle, ...prev])
+        onShowToast('Berita Diterbitkan', `Artikel "${newArticle.title}" berhasil disimpan sebagai ${newArticle.status}.`)
+      } else {
+        const res = await contentApi.updateArticle(form.id, form)
+        const updated = res.data
+        setArticles((prev) =>
+          prev.map((a) => (a.id === form.id ? updated : a))
+        )
+        if (previewArticle?.id === form.id) {
+          setPreviewArticle(updated)
+        }
+        onShowToast('Berita Diperbarui', `Artikel "${updated.title}" berhasil diperbarui.`)
       }
-      setArticles((prev) => [newArticle, ...prev])
-      onShowToast('Berita Diterbitkan', `Artikel "${newArticle.title}" berhasil disimpan sebagai ${newArticle.status}.`)
-    } else {
-      setArticles((prev) =>
-        prev.map((a) => (a.id === form.id ? { ...form } : a))
-      )
-      if (previewArticle?.id === form.id) {
-        setPreviewArticle({ ...form })
-      }
-      onShowToast('Berita Diperbarui', `Artikel "${form.title}" berhasil diperbarui.`)
+      setModalMode(null)
+    } catch (error) {
+      onShowToast('Gagal Menyimpan', error.message || 'Gagal menyimpan artikel.')
     }
-    setModalMode(null)
   }
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!deleteTarget) return
-    setArticles((prev) => prev.filter((a) => a.id !== deleteTarget.id))
-    if (previewArticle?.id === deleteTarget.id) setPreviewArticle(null)
-    onShowToast('Berita Dihapus', `Artikel "${deleteTarget.title}" telah dihapus.`)
-    setDeleteTarget(null)
+    try {
+      await contentApi.removeArticle(deleteTarget.id)
+      setArticles((prev) => prev.filter((a) => a.id !== deleteTarget.id))
+      if (previewArticle?.id === deleteTarget.id) setPreviewArticle(null)
+      onShowToast('Berita Dihapus', `Artikel "${deleteTarget.title}" telah dihapus.`)
+      setDeleteTarget(null)
+    } catch (error) {
+      onShowToast('Gagal Menghapus', error.message || 'Gagal menghapus artikel.')
+    }
   }
 
   return (

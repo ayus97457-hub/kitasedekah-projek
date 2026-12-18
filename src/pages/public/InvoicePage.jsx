@@ -1,4 +1,4 @@
-import React, { useRef, useState, useMemo } from 'react'
+import React, { useRef, useState, useMemo, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   FileText, Download, Share2, Copy, Check, ArrowLeft,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import html2canvas from 'html2canvas'
 import { rupiah } from '../../data'
+import { donationApi } from '../../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -18,11 +19,24 @@ export default function InvoicePage({
   const invoiceRef = useRef(null)
   const [isDownloading, setIsDownloading] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [fetchedInvoice, setFetchedInvoice] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    donationApi.invoice(trxId)
+      .then((res) => {
+        if (!cancelled && res.data) {
+          setFetchedInvoice(res.data)
+        }
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [trxId])
 
   // Find transaction
   const donation = useMemo(() => {
-    return donations.find((d) => d.id === trxId) || null
-  }, [donations, trxId])
+    return fetchedInvoice || donations.find((d) => d.id === trxId) || null
+  }, [fetchedInvoice, donations, trxId])
 
   // Download Invoice as PNG using html2canvas
   const handleDownloadPng = async () => {

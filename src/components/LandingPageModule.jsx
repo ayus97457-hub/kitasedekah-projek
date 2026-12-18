@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Heart, ArrowRight, ShieldCheck, CheckCircle2,
@@ -6,7 +6,8 @@ import {
   Share2, Globe, Clock, Sparkles, AlertCircle, Check, X,
   FileText, ArrowUpRight, Phone, Mail, MapPin
 } from 'lucide-react'
-import { rupiah, faqs, paymentChannels } from '../data'
+import { rupiah, faqs as seedFaqs } from '../data'
+import { donationApi, publicApi } from '../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -20,32 +21,70 @@ export default function LandingPageModule({
   onShowToast
 }) {
   const [openFaq, setOpenFaq] = useState(0)
+  const [faqsList, setFaqsList] = useState(seedFaqs)
+  const [overviewStats, setOverviewStats] = useState(null)
 
   // Cek Status Donasi Mandiri State (Tanpa Login)
   const [searchTrxQuery, setSearchTrxQuery] = useState('')
   const [searchedTrxResult, setSearchedTrxResult] = useState(null)
   const [hasSearched, setHasSearched] = useState(false)
+  const [isSearchingTrx, setIsSearchingTrx] = useState(false)
 
-  // Handle Search Donation Status (Tanpa Login)
-  const handleSearchDonation = (e) => {
+  useEffect(() => {
+    let cancelled = false
+    publicApi.overview()
+      .then((res) => {
+        if (cancelled || !res.data) return
+        if (res.data.stats) setOverviewStats(res.data.stats)
+        if (Array.isArray(res.data.faqs) && res.data.faqs.length > 0) {
+          setFaqsList(res.data.faqs.map((f) => ({ q: f.q || f.question_text, a: f.a || f.answer_text })))
+        }
+      })
+      .catch(() => {
+        publicApi.faqs()
+          .then((res) => {
+            if (!cancelled && Array.isArray(res.data) && res.data.length > 0) {
+              setFaqsList(res.data.map((f) => ({ q: f.q || f.question_text, a: f.a || f.answer_text })))
+            }
+          })
+          .catch(() => {})
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  // Handle Search Donation Status (Tanpa Login via GET /donations/track)
+  const handleSearchDonation = async (e) => {
     e.preventDefault()
     setHasSearched(true)
-    const q = searchTrxQuery.trim().toLowerCase()
+    const raw = searchTrxQuery.trim()
+    const q = raw.toLowerCase()
     if (!q) {
       setSearchedTrxResult(null)
       return
     }
-    const found = donations.find(
-      (d) =>
-        d.id.toLowerCase() === q ||
-        d.donor.toLowerCase().includes(q) ||
-        (d.contact && d.contact.toLowerCase().includes(q))
-    )
-    setSearchedTrxResult(found || null)
+
+    setIsSearchingTrx(true)
+    try {
+      const res = await donationApi.track(raw)
+      const data = Array.isArray(res.data) ? res.data[0] : res.data
+      setSearchedTrxResult(data || null)
+    } catch {
+      const found = donations.find(
+        (d) =>
+          d.id.toLowerCase() === q ||
+          d.donor.toLowerCase().includes(q) ||
+          (d.phone && d.phone.toLowerCase().includes(q)) ||
+          (d.contact && d.contact.toLowerCase().includes(q))
+      )
+      setSearchedTrxResult(found || null)
+    } finally {
+      setIsSearchingTrx(false)
+    }
   }
 
-  const totalCollectedAll = programs.reduce((s, p) => s + (p.collected || 0), 0)
-  const totalDistributedAll = distributions.reduce((s, d) => s + (d.amount || 0), 0)
+  const totalCollectedAll = overviewStats?.totalCollected ?? programs.reduce((s, p) => s + (p.collected || 0), 0)
+  const totalDistributedAll = overviewStats?.totalDistributed ?? distributions.reduce((s, d) => s + (d.amount || 0), 0)
+  const totalBeneficiariesAll = overviewStats?.totalBeneficiaries ?? distributions.reduce((s, d) => s + (Number(d.beneficiaryCount) || 0), 0)
 
   return (
     <div className="min-h-screen bg-[#f7faf7] text-ink antialiased">
@@ -76,14 +115,13 @@ export default function LandingPageModule({
             <span>Sedekah Sekarang</span>
           </Link>
 
-          <button
-            type="button"
-            onClick={onBackToAdmin}
+          <Link
+            to="/admin/login"
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50"
           >
             <ShieldCheck size={14} className="text-forest" />
             <span>Panel Admin</span>
-          </button>
+          </Link>
         </div>
       </header>
 
@@ -139,7 +177,7 @@ export default function LandingPageModule({
                 <div className="px-2">
                   <p className="text-xs text-muted font-medium">Mustahik Terbantu</p>
                   <p className="mt-1 text-lg sm:text-2xl font-black text-ink">
-                    150+ KK
+                    {totalBeneficiariesAll > 0 ? `${totalBeneficiariesAll}+ KK` : '150+ KK'}
                   </p>
                 </div>
               </div>
@@ -342,9 +380,10 @@ export default function LandingPageModule({
             />
             <button
               type="submit"
-              className="rounded-2xl bg-forest px-6 font-bold text-white shadow-md hover:bg-forest/90"
+              disabled={isSearchingTrx}
+              className="rounded-2xl bg-forest px-6 font-bold text-white shadow-md hover:bg-forest/90 disabled:opacity-60"
             >
-              Cek Status
+              {isSearchingTrx ? 'Mencari...' : 'Cek Status'}
             </button>
           </form>
 
@@ -436,7 +475,7 @@ export default function LandingPageModule({
           </div>
 
           <div className="space-y-3">
-            {faqs.map((faq, idx) => (
+            {faqsList.map((faq, idx) => (
               <div
                 key={idx}
                 className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-soft"

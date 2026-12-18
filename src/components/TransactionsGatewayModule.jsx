@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Landmark, QrCode, CreditCard, Search, Filter, Download,
@@ -7,6 +7,14 @@ import {
   Clock, HeartHandshake, MessageSquare, Phone, ExternalLink, Share2, Smartphone
 } from 'lucide-react'
 import { rupiah, paymentChannels } from '../data'
+import {
+  donationApi,
+  fonnteDirectApi,
+  getFonnteToken,
+  publicApi,
+  setFonnteToken as persistFonnteToken,
+  whatsappApi
+} from '../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -34,12 +42,21 @@ export default function TransactionsGatewayModule({
   const [rejectModal, setRejectModal] = useState(null)
   const [rejectReason, setRejectReason] = useState('Bukti transfer tidak terbaca / tidak valid')
 
-  // WhatsApp Notification Modal states
+  // WhatsApp Notification Modal & Fonnte Gateway states
   const [waModalDonation, setWaModalDonation] = useState(null)
   const [waTemplateType, setWaTemplateType] = useState('receipt') // 'receipt' | 'reminder' | 'distribution'
   const [waCustomPhone, setWaCustomPhone] = useState('')
   const [waCustomMessage, setWaCustomMessage] = useState('')
   const [waSending, setWaSending] = useState(false)
+  const [waMode, setWaMode] = useState('backend') // 'backend' | 'direct'
+  const [fonnteToken, setFonnteToken] = useState(() => getFonnteToken())
+  const [waDevice, setWaDevice] = useState(null)
+  const [waDeviceLoading, setWaDeviceLoading] = useState(false)
+  const [waDeviceError, setWaDeviceError] = useState('')
+  const [waLogs, setWaLogs] = useState([])
+  const [waLogFilterId, setWaLogFilterId] = useState('')
+  const [waValidateState, setWaValidateState] = useState(null)
+  const [channels, setChannels] = useState(paymentChannels)
 
   // CRUD state
   const [showManualModal, setShowManualModal] = useState(false)
@@ -95,6 +112,99 @@ export default function TransactionsGatewayModule({
     }
   ])
 
+  const fetchWaDevice = async (modeOverride = waMode) => {
+    setWaDeviceLoading(true)
+    setWaDeviceError('')
+    try {
+      if (modeOverride === 'direct') {
+        const res = await fonnteDirectApi.device(fonnteToken)
+        setWaDevice(res)
+      } else {
+        const res = await whatsappApi.device()
+        setWaDevice(res.data || null)
+      }
+    } catch (error) {
+      setWaDeviceError(error.message || 'Gagal memeriksa status perangkat Fonnte.')
+    } finally {
+      setWaDeviceLoading(false)
+    }
+  }
+
+  const fetchWaLogs = async (donationIdFilter = waLogFilterId) => {
+    try {
+      const res = await whatsappApi.logs(donationIdFilter.trim())
+      if (Array.isArray(res.data)) {
+        setWaLogs(res.data)
+      }
+    } catch {
+      // Abaikan jika backend belum aktif
+    }
+  }
+
+  const handleFonnteTokenChange = (val) => {
+    setFonnteToken(val)
+    persistFonnteToken(val)
+  }
+
+  const handleValidateWaPhone = async () => {
+    if (!waCustomPhone.trim()) {
+      onShowToast?.('Validasi Gagal', 'Masukkan nomor WhatsApp yang akan divalidasi.')
+      return
+    }
+    setWaValidateState({ loading: true, valid: null, message: 'Memeriksa nomor di Fonnte...' })
+    try {
+      const res = await fonnteDirectApi.validate(fonnteToken, {
+        target: waCustomPhone.trim(),
+        countryCode: '62'
+      })
+      const registered = Array.isArray(res.registered) && res.registered.length > 0
+      setWaValidateState({
+        loading: false,
+        valid: registered,
+        message: registered
+          ? `Nomor ${waCustomPhone} terdaftar aktif di WhatsApp.`
+          : `Nomor ${waCustomPhone} tidak terdaftar di WhatsApp.`
+      })
+    } catch (error) {
+      setWaValidateState({
+        loading: false,
+        valid: false,
+        message: error.message || 'Gagal memvalidasi nomor via Fonnte.'
+      })
+    }
+  }
+
+  useEffect(() => {
+    donationApi.webhookLogs()
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setWebhookLogs(
+            res.data.map((log) => ({
+              id: log.id,
+              event: log.eventName,
+              ref: log.gatewayRef,
+              channel: log.paymentMethod,
+              amount: log.amount,
+              time: new Date(log.receivedAt).toLocaleString('id-ID'),
+              status: log.httpStatusCode
+            }))
+          )
+        }
+      })
+      .catch(() => {})
+
+    publicApi.paymentChannels()
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setChannels(res.data)
+        }
+      })
+      .catch(() => {})
+
+    fetchWaDevice()
+    fetchWaLogs()
+  }, [])
+
   // Filtered transactions
   const filteredDonations = useMemo(() => {
     return donations.filter((d) => {
@@ -134,17 +244,14 @@ export default function TransactionsGatewayModule({
     })
   }, [pendingDonations, query])
 
-  const handleApprove = (donation) => {
-    onVerifyDonation(donation.id, 'Terverifikasi')
+  const handleApprove = async (donation) => {
+    await onVerifyDonation(donation.id, 'Terverifikasi')
     if (selectedProof?.id === donation.id) setSelectedProof(null)
   }
 
-  const handleConfirmReject = () => {
+  const handleConfirmReject = async () => {
     if (!rejectModal) return
-    onVerifyDonation(rejectModal.id, 'Ditolak')
-    if (onShowToast) {
-      onShowToast('Transaksi Ditolak', `Transaksi ${rejectModal.id} ditandai Ditolak (${rejectReason}).`)
-    }
+    await onVerifyDonation(rejectModal.id, 'Ditolak', { rejectionReason: rejectReason })
     if (selectedProof?.id === rejectModal.id) setSelectedProof(null)
     setRejectModal(null)
   }
@@ -174,6 +281,10 @@ export default function TransactionsGatewayModule({
     const phone = donation.phone || donation.contact || '0812-3456-7890'
     setWaCustomPhone(phone)
     setWaCustomMessage(generateWaMessage(donation, type))
+    setWaValidateState(null)
+    if (!waDevice) {
+      fetchWaDevice()
+    }
   }
 
   const handleChangeWaTemplate = (type) => {
@@ -193,14 +304,30 @@ export default function TransactionsGatewayModule({
     }
   }
 
-  const handleSendGatewayWa = () => {
+  const handleSendGatewayWa = async () => {
     if (!waModalDonation) return
     setWaSending(true)
-    setTimeout(() => {
-      setWaSending(false)
+    try {
       const targetId = waModalDonation.id
-      const targetPhone = waCustomPhone
+      const targetPhone = waCustomPhone.trim()
       const targetName = waModalDonation.donor
+
+      if (waMode === 'direct') {
+        await fonnteDirectApi.send(fonnteToken, {
+          target: targetPhone,
+          message: waCustomMessage,
+          countryCode: '62'
+        })
+      } else {
+        await whatsappApi.send({
+          donationId: targetId,
+          phone: targetPhone,
+          templateType: waTemplateType,
+          message: waCustomMessage
+        })
+        await fetchWaLogs()
+      }
+
       if (setDonations) {
         setDonations((prev) =>
           prev.map((d) => (d.id === targetId ? { ...d, waNotified: true, phone: targetPhone } : d))
@@ -210,14 +337,22 @@ export default function TransactionsGatewayModule({
       if (onShowToast) {
         onShowToast(
           'WhatsApp Terkirim',
-          `Pesan resmi berhasil dikirimkan ke nomor ${targetPhone} (${targetName}) via Fonnte Gateway API Sandbox.`
+          `Pesan resmi berhasil dikirimkan ke nomor ${targetPhone} (${targetName}) via ${
+            waMode === 'direct' ? 'Direct Fonnte API (api.fonnte.com)' : 'Backend Fonnte API'
+          }.`
         )
       }
-    }, 800)
+    } catch (error) {
+      if (onShowToast) {
+        onShowToast('Gagal Kirim WA', error.message || 'Gagal mengirim pesan WhatsApp.')
+      }
+    } finally {
+      setWaSending(false)
+    }
   }
 
   // Trigger simulated payment gateway webhook (Instant Settlement)
-  const handleTriggerWebhook = () => {
+  const handleTriggerWebhook = async () => {
     const targetId = selectedPendingId || (pendingDonations[0] ? pendingDonations[0].id : null)
     if (!targetId) {
       onShowToast('Peringatan', 'Tidak ada transaksi pending yang dapat disimulasikan pembayarannya.')
@@ -227,20 +362,25 @@ export default function TransactionsGatewayModule({
     const targetDonation = donations.find((d) => d.id === targetId)
     if (!targetDonation) return
 
-    // Execute verification
-    onVerifyDonation(targetId, 'Terverifikasi')
+    await onVerifyDonation(targetId, 'Terverifikasi', { isPublicSimulate: true })
 
-    // Add webhook log
-    const newLog = {
-      id: `EVT-${Math.floor(1000 + Math.random() * 9000)}`,
-      event: 'payment.settled',
-      ref: targetDonation.gatewayRef || `PGW-${Math.floor(100000 + Math.random() * 900000)}`,
-      channel: targetDonation.method,
-      amount: targetDonation.amount,
-      time: 'Baru saja',
-      status: 200
-    }
-    setWebhookLogs((prev) => [newLog, ...prev])
+    donationApi.webhookLogs()
+      .then((res) => {
+        if (Array.isArray(res.data)) {
+          setWebhookLogs(
+            res.data.map((log) => ({
+              id: log.id,
+              event: log.eventName,
+              ref: log.gatewayRef,
+              channel: log.paymentMethod,
+              amount: log.amount,
+              time: new Date(log.receivedAt).toLocaleString('id-ID'),
+              status: log.httpStatusCode
+            }))
+          )
+        }
+      })
+      .catch(() => {})
 
     onShowToast(
       'Payment Gateway Auto-Settlement',
@@ -267,35 +407,34 @@ export default function TransactionsGatewayModule({
     setShowManualModal(true)
   }
 
-  const handleSaveManual = (e) => {
+  const handleSaveManual = async (e) => {
     e.preventDefault()
     if (!manualForm.donor.trim() || !manualForm.amount || !manualForm.program) {
       onShowToast('Validasi Gagal', 'Harap isi nama donatur, program tujuan, dan nominal donasi.')
       return
     }
 
-    const newId = `KS-${Math.floor(10000 + Math.random() * 90000)}`
-    const newDonation = {
-      id: newId,
+    const matchedProgram = programs.find(
+      (p) => p.id === manualForm.program || p.title === manualForm.program
+    )
+    const payload = {
       donor: manualForm.donor.trim(),
+      donorName: manualForm.donor.trim(),
       program: manualForm.program,
+      programId: matchedProgram?.id || programs[0]?.id,
       amount: Number(manualForm.amount),
-      date: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
       method: manualForm.method,
-      channel: manualForm.method === 'Kas Tunai Langsung' ? 'offline' : 'manual_transfer',
-      gatewayRef: `MANUAL-${Math.floor(100000 + Math.random() * 900000)}`,
-      gatewayStatus: manualForm.status === 'Terverifikasi' ? 'Settlement' : 'Pending',
+      channel: null,
       status: manualForm.status,
       notes: manualForm.notes.trim() || 'Penerimaan donasi langsung/offline'
     }
 
     if (onAddDonation) {
-      onAddDonation(newDonation)
-    } else if (setDonations) {
-      setDonations((prev) => [newDonation, ...prev])
+      const created = await onAddDonation(payload)
+      if (!created) return
     }
     setShowManualModal(false)
-    onShowToast('Transaksi Disimpan', `Donasi ${money(newDonation.amount)} dari ${newDonation.donor} berhasil dicatat.`)
+    onShowToast('Transaksi Disimpan', `Donasi ${money(payload.amount)} dari ${payload.donor} berhasil dicatat.`)
   }
 
   const handleOpenEdit = (donation) => {
@@ -311,53 +450,49 @@ export default function TransactionsGatewayModule({
     setEditDonation(donation)
   }
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault()
     if (!editForm.donor.trim() || !editForm.amount) {
       onShowToast('Validasi Gagal', 'Harap isi nama donatur dan nominal.')
       return
     }
 
-    if (setDonations) {
-      setDonations((prev) =>
-        prev.map((d) =>
-          d.id === editForm.id
-            ? {
-                ...d,
-                donor: editForm.donor.trim(),
-                program: editForm.program,
-                amount: Number(editForm.amount),
-                status: editForm.status,
-                method: editForm.method,
-                notes: editForm.notes
-              }
-            : d
-        )
-      )
-    }
-    if (selectedDonation?.id === editForm.id) {
-      setSelectedDonation((prev) => ({
-        ...prev,
-        donor: editForm.donor.trim(),
-        program: editForm.program,
+    try {
+      const res = await donationApi.update(editForm.id, {
+        donorName: editForm.donor.trim(),
         amount: Number(editForm.amount),
-        status: editForm.status,
         method: editForm.method,
         notes: editForm.notes
-      }))
+      })
+      const updated = res.data
+      if (setDonations) {
+        setDonations((prev) =>
+          prev.map((d) => (d.id === editForm.id ? updated : d))
+        )
+      }
+      if (selectedDonation?.id === editForm.id) {
+        setSelectedDonation(updated)
+      }
+      setEditDonation(null)
+      onShowToast('Transaksi Diperbarui', `Data transaksi ${editForm.id} berhasil diperbarui.`)
+    } catch (error) {
+      onShowToast('Gagal Memperbarui', error.message || 'Gagal memperbarui transaksi.')
     }
-    setEditDonation(null)
-    onShowToast('Transaksi Diperbarui', `Data transaksi ${editForm.id} berhasil diperbarui.`)
   }
 
-  const handleDeleteDonation = () => {
+  const handleDeleteDonation = async () => {
     if (!deleteTarget) return
-    if (setDonations) {
-      setDonations((prev) => prev.filter((d) => d.id !== deleteTarget.id))
+    try {
+      await donationApi.remove(deleteTarget.id)
+      if (setDonations) {
+        setDonations((prev) => prev.filter((d) => d.id !== deleteTarget.id))
+      }
+      if (selectedDonation?.id === deleteTarget.id) setSelectedDonation(null)
+      onShowToast('Transaksi Dihapus', `Transaksi ${deleteTarget.id} berhasil dihapus dari data.`)
+      setDeleteTarget(null)
+    } catch (error) {
+      onShowToast('Gagal Menghapus', error.message || 'Gagal menghapus transaksi.')
     }
-    if (selectedDonation?.id === deleteTarget.id) setSelectedDonation(null)
-    onShowToast('Transaksi Dihapus', `Transaksi ${deleteTarget.id} berhasil dihapus dari data.`)
-    setDeleteTarget(null)
   }
 
   return (
@@ -810,7 +945,7 @@ export default function TransactionsGatewayModule({
             <p className="text-xs text-muted">Konfigurasi saluran pembayaran yang aktif pada sistem Kitasedekah.id:</p>
 
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {paymentChannels.map((ch) => (
+              {channels.map((ch) => (
                 <div
                   key={ch.id}
                   className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft"
@@ -863,6 +998,210 @@ export default function TransactionsGatewayModule({
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Fonnte WhatsApp Gateway Status & Logs */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-soft">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-forest">
+                    <Smartphone size={16} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-extrabold text-ink">Status Perangkat Fonnte</h3>
+                    <p className="text-[11px] text-muted">
+                      {waMode === 'direct' ? 'POST api.fonnte.com/device' : 'GET /whatsapp/device'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fetchWaDevice()}
+                  disabled={waDeviceLoading}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw size={12} className={waDeviceLoading ? 'animate-spin' : ''} />
+                  <span>Cek</span>
+                </button>
+              </div>
+
+              {/* Mode Switch: Backend vs Direct Fonnte */}
+              <div className="mt-3 space-y-2 text-xs">
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWaMode('backend')
+                      fetchWaDevice('backend')
+                    }}
+                    className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                      waMode === 'backend'
+                        ? 'bg-white text-forest shadow-xs'
+                        : 'text-slate-600 hover:text-ink'
+                    }`}
+                  >
+                    Via Backend API
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWaMode('direct')
+                      if (fonnteToken) fetchWaDevice('direct')
+                      else setWaDevice(null)
+                    }}
+                    className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                      waMode === 'direct'
+                        ? 'bg-white text-forest shadow-xs'
+                        : 'text-slate-600 hover:text-ink'
+                    }`}
+                  >
+                    Direct Fonnte API
+                  </button>
+                </div>
+
+                {waMode === 'direct' && (
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                      Device Token Fonnte (disimpan di sesi browser):
+                    </label>
+                    <input
+                      type="password"
+                      value={fonnteToken}
+                      onChange={(e) => handleFonnteTokenChange(e.target.value)}
+                      placeholder="Tempel token device Fonnte..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-mono outline-none focus:border-forest focus:bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 space-y-2.5 text-xs">
+                {waDeviceError ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] text-amber-800">
+                    <p className="font-bold">Status Fonnte Belum Tersedia</p>
+                    <p className="mt-0.5">{waDeviceError}</p>
+                  </div>
+                ) : waDevice ? (
+                  <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">Status Koneksi:</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                        {String(waDevice.deviceStatus || waDevice.status || (waDevice.connected ? 'connect' : 'aktif'))}
+                      </span>
+                    </div>
+                    {(waDevice.device || waDevice.phone || waDevice.sender) && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted">Nomor Perangkat:</span>
+                        <span className="font-mono font-bold text-ink">
+                          {waDevice.device || waDevice.phone || waDevice.sender}
+                        </span>
+                      </div>
+                    )}
+                    {waDevice.name && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted">Nama Device:</span>
+                        <span className="font-semibold text-ink">{waDevice.name}</span>
+                      </div>
+                    )}
+                    {(waDevice.quota !== undefined && waDevice.quota !== null) && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted">Sisa Kuota Pesan:</span>
+                        <span className="font-bold text-forest">{waDevice.quota}</span>
+                      </div>
+                    )}
+                    {(waDevice.messages !== undefined || waDevice.message) && (
+                      <p className="pt-1 text-[11px] text-muted border-t border-emerald-100">
+                        {waDevice.message || `Total pesan tercatat: ${waDevice.messages}`}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-muted">
+                    {waDeviceLoading ? 'Memeriksa perangkat Fonnte...' : 'Klik "Cek" untuk mengambil status perangkat Fonnte dari backend.'}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="lg:col-span-2 rounded-2xl border border-slate-200/70 bg-white p-5 shadow-soft">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-extrabold text-ink">Riwayat Notifikasi WhatsApp (Fonnte)</h3>
+                  <p className="text-xs text-muted">Log pengiriman tanda terima, doa, dan pengingat donatur (GET /whatsapp/logs).</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={waLogFilterId}
+                    onChange={(e) => setWaLogFilterId(e.target.value)}
+                    placeholder="Filter ID (KS-24080)..."
+                    className="w-36 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-mono outline-none focus:border-forest focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fetchWaLogs(waLogFilterId)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    <RefreshCw size={12} />
+                    <span>Segarkan ({waLogs.length})</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 divide-y divide-slate-100 text-xs max-h-72 overflow-y-auto">
+                {waLogs.length === 0 ? (
+                  <p className="py-6 text-center text-muted">
+                    Belum ada riwayat notifikasi WhatsApp dari server. Klik ikon pesan pada tabel transaksi untuk mengirim via Fonnte.
+                  </p>
+                ) : (
+                  waLogs.map((log, idx) => {
+                    const donationId = log.donationId || log.donation_id || '-'
+                    const phone = log.recipientPhone || log.recipient_phone || '-'
+                    const tpl = log.templateType || log.template_type || 'receipt'
+                    const status = log.deliveryStatus || log.delivery_status || 'Sent'
+                    const provider = log.gatewayProvider || log.gateway_provider || 'Fonnte API'
+                    const body = log.messageBody || log.message_body || ''
+                    const sentAt = log.sentAt || log.sent_at
+                    return (
+                      <div key={log.id || idx} className="py-3 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-forest">{donationId}</span>
+                            <span className="font-mono text-[11px] text-slate-700">{phone}</span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {tpl}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {sentAt && (
+                              <span className="text-[10px] text-muted">
+                                {new Date(sentAt).toLocaleString('id-ID')}
+                              </span>
+                            )}
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                status === 'Sent'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : status === 'Failed'
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
+                              }`}
+                            >
+                              {status} · {provider}
+                            </span>
+                          </div>
+                        </div>
+                        {body && (
+                          <p className="text-[11px] text-muted line-clamp-2 italic">{body}</p>
+                        )}
+                      </div>
+                    )
+                  })
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1433,7 +1772,9 @@ export default function TransactionsGatewayModule({
                   <h3 className="text-sm font-extrabold flex items-center gap-1.5">
                     <span>Notifikasi WhatsApp Resmi</span>
                     <span className="rounded bg-emerald-400/30 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-emerald-100">
-                      Fonnte API Sandbox
+                      {waDevice
+                        ? `Fonnte: ${waDevice.deviceStatus || waDevice.status || 'Connected'}`
+                        : 'Fonnte API'}
                     </span>
                   </h3>
                   <p className="text-[11px] text-emerald-100/80">
@@ -1468,20 +1809,76 @@ export default function TransactionsGatewayModule({
                   </span>
                 </div>
 
-                <div className="pt-2 border-t border-slate-200">
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Nomor WhatsApp Penerima:
-                  </label>
-                  <div className="relative">
-                    <Phone size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={waCustomPhone}
-                      onChange={(e) => setWaCustomPhone(e.target.value)}
-                      placeholder="08xxxxxxxxxx"
-                      className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs font-mono font-bold text-ink outline-none focus:border-forest"
-                    />
+                <div className="pt-2 border-t border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[11px] font-bold text-slate-700">
+                      Nomor WhatsApp Penerima:
+                    </label>
+                    <div className="flex items-center gap-1 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setWaMode('backend')}
+                        className={`rounded-md px-2 py-0.5 font-bold ${
+                          waMode === 'backend' ? 'bg-forest text-white' : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        Backend
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWaMode('direct')}
+                        className={`rounded-md px-2 py-0.5 font-bold ${
+                          waMode === 'direct' ? 'bg-forest text-white' : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        Direct Fonnte
+                      </button>
+                    </div>
                   </div>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Phone size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={waCustomPhone}
+                        onChange={(e) => {
+                          setWaCustomPhone(e.target.value)
+                          setWaValidateState(null)
+                        }}
+                        placeholder="08xxxxxxxxxx"
+                        className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs font-mono font-bold text-ink outline-none focus:border-forest"
+                      />
+                    </div>
+                    {waMode === 'direct' && (
+                      <button
+                        type="button"
+                        onClick={handleValidateWaPhone}
+                        disabled={waValidateState?.loading}
+                        className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-[11px] font-bold text-forest hover:bg-emerald-50 disabled:opacity-50"
+                        title="Cek nomor terdaftar WA via POST api.fonnte.com/validate"
+                      >
+                        {waValidateState?.loading ? 'Cek...' : 'Validasi Nomor'}
+                      </button>
+                    )}
+                  </div>
+                  {waMode === 'direct' && (
+                    <input
+                      type="password"
+                      value={fonnteToken}
+                      onChange={(e) => handleFonnteTokenChange(e.target.value)}
+                      placeholder="Token Device Fonnte (Authorization Header)"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-mono outline-none focus:border-forest"
+                    />
+                  )}
+                  {waValidateState && !waValidateState.loading && (
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        waValidateState.valid ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {waValidateState.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1578,7 +1975,7 @@ export default function TransactionsGatewayModule({
                   ) : (
                     <>
                       <Send size={14} />
-                      <span>Simulasi Kirim Otomatis (Fonnte API)</span>
+                      <span>Kirim via Fonnte API</span>
                     </>
                   )}
                 </button>

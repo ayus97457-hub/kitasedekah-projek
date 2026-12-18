@@ -3,6 +3,7 @@ import {
   ImageIcon, Plus, Search, Filter, Calendar, MapPin,
   Pencil, Trash2, Eye, X, ZoomIn, HeartHandshake, Sparkles, Upload
 } from 'lucide-react'
+import { contentApi } from '../../services/api'
 
 const emptyForm = {
   id: '',
@@ -83,7 +84,7 @@ export default function GaleriFoto({
     return err
   }
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault()
     const err = validate()
     if (Object.keys(err).length > 0) {
@@ -91,32 +92,49 @@ export default function GaleriFoto({
       return
     }
 
-    if (modalMode === 'add') {
-      const newAct = {
-        ...form,
-        id: `ACT-${String(activities.length + 1).padStart(3, '0')}`,
-        date: form.date || new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
-      }
-      setActivities((prev) => [newAct, ...prev])
-      onShowToast('Foto Ditambahkan', `Dokumentasi "${newAct.title}" berhasil diunggah ke galeri.`)
-    } else {
-      setActivities((prev) =>
-        prev.map((a) => (a.id === form.id ? { ...form } : a))
-      )
-      if (zoomPhoto?.id === form.id) {
-        setZoomPhoto({ ...form })
-      }
-      onShowToast('Dokumentasi Diperbarui', `Dokumentasi "${form.title}" berhasil diperbarui.`)
+    const matchedProgram = programs.find(
+      (p) => p.id === form.program || p.title === form.program
+    )
+    const payload = {
+      ...form,
+      programId: matchedProgram?.id || null,
+      description: form.description || form.title,
     }
-    setModalMode(null)
+
+    try {
+      if (modalMode === 'add') {
+        const res = await contentApi.createActivity(payload)
+        const newAct = res.data
+        setActivities((prev) => [newAct, ...prev])
+        onShowToast('Foto Ditambahkan', `Dokumentasi "${newAct.title}" berhasil diunggah ke galeri.`)
+      } else {
+        const res = await contentApi.updateActivity(form.id, payload)
+        const updated = res.data
+        setActivities((prev) =>
+          prev.map((a) => (a.id === form.id ? updated : a))
+        )
+        if (zoomPhoto?.id === form.id) {
+          setZoomPhoto(updated)
+        }
+        onShowToast('Dokumentasi Diperbarui', `Dokumentasi "${updated.title}" berhasil diperbarui.`)
+      }
+      setModalMode(null)
+    } catch (error) {
+      onShowToast('Gagal Menyimpan', error.message || 'Gagal menyimpan foto kegiatan.')
+    }
   }
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!deleteTarget) return
-    setActivities((prev) => prev.filter((a) => a.id !== deleteTarget.id))
-    if (zoomPhoto?.id === deleteTarget.id) setZoomPhoto(null)
-    onShowToast('Foto Dihapus', `Dokumentasi "${deleteTarget.title}" telah dihapus.`)
-    setDeleteTarget(null)
+    try {
+      await contentApi.removeActivity(deleteTarget.id)
+      setActivities((prev) => prev.filter((a) => a.id !== deleteTarget.id))
+      if (zoomPhoto?.id === deleteTarget.id) setZoomPhoto(null)
+      onShowToast('Foto Dihapus', `Dokumentasi "${deleteTarget.title}" telah dihapus.`)
+      setDeleteTarget(null)
+    } catch (error) {
+      onShowToast('Gagal Menghapus', error.message || 'Gagal menghapus foto kegiatan.')
+    }
   }
 
   return (

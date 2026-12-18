@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import {
   Users, ShieldCheck, CheckCircle2, Search,
   Pencil, KeyRound, Phone, Mail, UserCheck, AlertCircle,
@@ -6,6 +6,7 @@ import {
   FileText, MapPin, Sparkles, LogIn, ExternalLink, HelpCircle
 } from 'lucide-react'
 import { rupiah, seedDonors } from '../data'
+import { userApi } from '../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -39,6 +40,17 @@ export default function UserManagementModule({
   // Donor Directory state (CRM data donatur tanpa login)
   const [donorsList, setDonorsList] = useState(seedDonors)
   const [selectedDonorId, setSelectedDonorId] = useState(seedDonors[0]?.id || '')
+
+  useEffect(() => {
+    userApi.listDonors()
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setDonorsList(res.data)
+          setSelectedDonorId((prev) => prev || res.data[0].id)
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   // Auth Portal Simulator State (Hanya untuk 2 Pengurus Resmi)
   const [authView, setAuthView] = useState('login') // 'login' | 'forgot'
@@ -95,28 +107,21 @@ export default function UserManagementModule({
   }
 
   // Toggle user active status
-  const handleToggleStatus = (userId) => {
-    setUsers((prev) =>
-      prev.map((u) => {
-        if (u.id === userId) {
-          const newStatus = u.status === 'Aktif' ? 'Nonaktif' : 'Aktif'
-          onShowToast('Status Pengguna', `${u.name} kini berstatus ${newStatus}.`)
-          return { ...u, status: newStatus }
-        }
-        return u
-      })
-    )
-  }
-
-  // Switch current active user
-  const handleSwitchUser = (user) => {
-    setCurrentUser(user)
-    setLoginEmail(user.email)
-    onShowToast('Sesi Berubah', `Sekarang Anda aktif sebagai ${user.name} (${user.role}).`)
+  const handleToggleStatus = async (userId) => {
+    const target = users.find((u) => u.id === userId)
+    if (!target) return
+    const newStatus = target.status === 'Aktif' ? 'Nonaktif' : 'Aktif'
+    try {
+      const res = await userApi.updateStatus(userId, newStatus)
+      setUsers((prev) => prev.map((u) => (u.id === userId ? res.data : u)))
+      onShowToast('Status Pengguna', `${target.name} kini berstatus ${newStatus}.`)
+    } catch (error) {
+      onShowToast('Gagal', error.message || 'Gagal mengubah status pengurus.')
+    }
   }
 
   // Submit Edit User
-  const handleSubmitUser = (e) => {
+  const handleSubmitUser = async (e) => {
     e.preventDefault()
     if (!formData.name || !formData.email) {
       onShowToast('Validasi Gagal', 'Mohon isi nama lengkap dan alamat email.')
@@ -124,13 +129,19 @@ export default function UserManagementModule({
     }
 
     if (editingUser) {
-      setUsers((prev) =>
-        prev.map((u) => (u.id === editingUser.id ? { ...u, ...formData } : u))
-      )
-      if (currentUser?.id === editingUser.id) {
-        setCurrentUser((prev) => ({ ...prev, ...formData }))
+      try {
+        const res = await userApi.update(editingUser.id, formData)
+        setUsers((prev) =>
+          prev.map((u) => (u.id === editingUser.id ? res.data : u))
+        )
+        if (currentUser?.id === editingUser.id) {
+          setCurrentUser((prev) => ({ ...prev, ...res.data }))
+        }
+        onShowToast('Sukses', `Data pengurus ${formData.name} berhasil diperbarui.`)
+      } catch (error) {
+        onShowToast('Gagal', error.message || 'Gagal memperbarui data pengurus.')
+        return
       }
-      onShowToast('Sukses', `Data pengurus ${formData.name} berhasil diperbarui.`)
     }
     setShowEditModal(false)
   }
@@ -436,17 +447,6 @@ export default function UserManagementModule({
                         </td>
                         <td className="px-4 py-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {!isCurrent && (
-                              <button
-                                type="button"
-                                onClick={() => handleSwitchUser(user)}
-                                title="Beralih ke Akun Pengurus Ini"
-                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-forest hover:bg-emerald-100 transition"
-                              >
-                                <UserCheck size={13} />
-                                <span>Beralih Akun</span>
-                              </button>
-                            )}
                             <button
                               type="button"
                               onClick={() => handleOpenEdit(user)}

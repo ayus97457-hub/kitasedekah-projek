@@ -6,6 +6,7 @@ import {
   ExternalLink, FileText, ChevronDown, ChevronUp, Sparkles
 } from 'lucide-react'
 import { rupiah } from '../../data'
+import { donationApi } from '../../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -22,11 +23,24 @@ export default function PaymentPage({
   const [timeLeft, setTimeLeft] = useState(899) // 15 mins for QRIS/VA
   const [openGuide, setOpenGuide] = useState('mbanking')
   const [isProcessing, setIsProcessing] = useState(false)
+  const [fetchedDonation, setFetchedDonation] = useState(null)
 
-  // Find transaction from shared state
+  useEffect(() => {
+    let cancelled = false
+    donationApi.invoice(trxId)
+      .then((res) => {
+        if (!cancelled && res.data) {
+          setFetchedDonation(res.data)
+        }
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [trxId])
+
+  // Find transaction from API or shared state
   const donation = useMemo(() => {
-    return donations.find((d) => d.id === trxId) || null
-  }, [donations, trxId])
+    return fetchedDonation || donations.find((d) => d.id === trxId) || null
+  }, [fetchedDonation, donations, trxId])
 
   // Timer countdown simulation
   useEffect(() => {
@@ -69,22 +83,30 @@ export default function PaymentPage({
   }
 
   // Trigger Settlement
-  const handleSimulateSettlement = () => {
+  const handleSimulateSettlement = async () => {
     if (!donation) return
     setIsProcessing(true)
-
-    setTimeout(() => {
-      onVerifyDonation(donation.id, 'Terverifikasi')
-      setIsProcessing(false)
+    try {
+      const updated = await onVerifyDonation(donation.id, 'Terverifikasi', { isPublicSimulate: true })
+      if (updated) setFetchedDonation(updated)
       onShowToast('Pembayaran Sukses', 'Alhamdulillah! Pembayaran sedekah telah terverifikasi.')
       navigate(`/nota/${donation.id}`)
-    }, 800)
+    } catch (error) {
+      onShowToast('Gagal Memproses', error.message || 'Simulasi pembayaran gagal.')
+    } finally {
+      setIsProcessing(false)
+    }
   }
 
-  const handleSimulateCancel = () => {
+  const handleSimulateCancel = async () => {
     if (!donation) return
-    onVerifyDonation(donation.id, 'Ditolak')
-    onShowToast('Transaksi Dibatalkan', 'Transaksi telah ditandai kedaluwarsa/dibatalkan.')
+    try {
+      const updated = await onVerifyDonation(donation.id, 'Ditolak', { isPublicSimulate: true })
+      if (updated) setFetchedDonation(updated)
+      onShowToast('Transaksi Dibatalkan', 'Transaksi telah ditandai kedaluwarsa/dibatalkan.')
+    } catch (error) {
+      onShowToast('Gagal Membatalkan', error.message || 'Pembatalan transaksi gagal.')
+    }
   }
 
   if (!donation) {

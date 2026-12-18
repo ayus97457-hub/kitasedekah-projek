@@ -1,0 +1,796 @@
+{
+  "info": {
+    "_postman_id": "a7b6c5d4-1234-4e5f-8a9b-kitasedekahv1",
+    "name": "Kitasedekah.id Backend REST API v1",
+    "description": "Koleksi lengkap endpoint REST API Kitasedekah.id (Express.js + MySQL2 tanpa ORM). Jalankan request Login terlebih dahulu agar variable tokenSedekah dan tokenKonten terisi otomatis.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api/v1", "type": "string" },
+    { "key": "tokenSedekah", "value": "", "type": "string" },
+    { "key": "tokenKonten", "value": "", "type": "string" },
+    { "key": "lastProgramId", "value": "PG-001", "type": "string" },
+    { "key": "lastDonationId", "value": "KS-24081", "type": "string" },
+    { "key": "lastDistributionId", "value": "SL-009", "type": "string" },
+    { "key": "lastArticleId", "value": "ART-001", "type": "string" },
+    { "key": "lastActivityId", "value": "ACT-001", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "01. Health & Public Overview",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/health", "host": ["{{baseUrl}}"], "path": ["health"] }
+          }
+        },
+        {
+          "name": "Public Overview (Landing Page)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/public/overview", "host": ["{{baseUrl}}"], "path": ["public", "overview"] }
+          }
+        },
+        {
+          "name": "Get FAQs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/faqs", "host": ["{{baseUrl}}"], "path": ["faqs"] }
+          }
+        },
+        {
+          "name": "Get Payment Channels",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/payment-channels", "host": ["{{baseUrl}}"], "path": ["payment-channels"] }
+          }
+        },
+        {
+          "name": "Get Platform Configs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/configs", "host": ["{{baseUrl}}"], "path": ["configs"] }
+          }
+        },
+        {
+          "name": "Update Platform Config",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": \"15\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/configs/payment_expiry_minutes", "host": ["{{baseUrl}}"], "path": ["configs", "payment_expiry_minutes"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Authentication & Profile",
+      "item": [
+        {
+          "name": "Login - Admin Sedekah",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.success && res.data && res.data.token) {",
+                  "  pm.collectionVariables.set('tokenSedekah', res.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ahmad.fauzi@kitasedekah.id\",\n  \"password\": \"demo123\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
+          }
+        },
+        {
+          "name": "Login - Admin Konten",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.success && res.data && res.data.token) {",
+                  "  pm.collectionVariables.set('tokenKonten', res.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"budi.santoso@kitasedekah.id\",\n  \"password\": \"demo123\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
+          }
+        },
+        {
+          "name": "Get Current Profile (/auth/me)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/auth/me", "host": ["{{baseUrl}}"], "path": ["auth", "me"] }
+          }
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"demo123\",\n  \"newPassword\": \"demo123\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/password", "host": ["{{baseUrl}}"], "path": ["auth", "password"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Users & Donors CRM",
+      "item": [
+        {
+          "name": "List Users (Pengurus)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users?q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["users"],
+              "query": [{ "key": "q", "value": "" }]
+            }
+          }
+        },
+        {
+          "name": "Create User (Pengurus Baru)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Siti Aminah\",\n  \"email\": \"siti.aminah@kitasedekah.id\",\n  \"password\": \"demo123\",\n  \"role\": \"Admin Konten\",\n  \"phone\": \"0813-5555-6666\",\n  \"address\": \"Ciampea, Kab. Bogor\",\n  \"bio\": \"Relawan dokumentasi dan publikasi lapangan.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/users", "host": ["{{baseUrl}}"], "path": ["users"] }
+          }
+        },
+        {
+          "name": "Update User",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ahmad Fauzi\",\n  \"phone\": \"0812-3456-7890\",\n  \"bio\": \"Pengelola program kampanye donasi, verifikasi transaksi pembayaran, dan laporan kas sedekah.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/users/USR-001", "host": ["{{baseUrl}}"], "path": ["users", "USR-001"] }
+          }
+        },
+        {
+          "name": "Toggle User Status",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Aktif\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/users/USR-002/status", "host": ["{{baseUrl}}"], "path": ["users", "USR-002", "status"] }
+          }
+        },
+        {
+          "name": "Delete User",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/users/USR-003", "host": ["{{baseUrl}}"], "path": ["users", "USR-003"] }
+          }
+        },
+        {
+          "name": "List Donors (CRM)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/donors?q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["donors"],
+              "query": [{ "key": "q", "value": "" }]
+            }
+          }
+        },
+        {
+          "name": "Get Donor Detail",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/donors/DON-001", "host": ["{{baseUrl}}"], "path": ["donors", "DON-001"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Dashboards (RBAC)",
+      "item": [
+        {
+          "name": "Dashboard Finance (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/dashboard/finance", "host": ["{{baseUrl}}"], "path": ["dashboard", "finance"] }
+          }
+        },
+        {
+          "name": "Dashboard Content (Admin Konten)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/dashboard/content", "host": ["{{baseUrl}}"], "path": ["dashboard", "content"] }
+          }
+        },
+        {
+          "name": "Dashboard Executive Analytics",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/dashboard/analytics", "host": ["{{baseUrl}}"], "path": ["dashboard", "analytics"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Programs (Admin Konten & Publik)",
+      "item": [
+        {
+          "name": "List Programs (Publik)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/programs?category=&status=&q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["programs"],
+              "query": [
+                { "key": "category", "value": "" },
+                { "key": "status", "value": "" },
+                { "key": "q", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Program Detail (Publik)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/programs/{{lastProgramId}}", "host": ["{{baseUrl}}"], "path": ["programs", "{{lastProgramId}}"] }
+          }
+        },
+        {
+          "name": "Create Program (Admin Konten)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.success && res.data && res.data.id) {",
+                  "  pm.collectionVariables.set('lastProgramId', res.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Bantuan Mushaf & Kitab Santri Ciampea\",\n  \"category\": \"Pendidikan\",\n  \"target\": 15000000,\n  \"days\": 30,\n  \"status\": \"Aktif\",\n  \"image\": \"https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85\",\n  \"description\": \"Pengadaan 200 mushaf Al-Qur'an hafalan untuk santri Ponpes Motivator Qur'an.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/programs", "host": ["{{baseUrl}}"], "path": ["programs"] }
+          }
+        },
+        {
+          "name": "Update Program (Admin Konten)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"target\": 20000000,\n  \"days\": 45,\n  \"status\": \"Aktif\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/programs/{{lastProgramId}}", "host": ["{{baseUrl}}"], "path": ["programs", "{{lastProgramId}}"] }
+          }
+        },
+        {
+          "name": "Delete Program (Admin Konten)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/programs/{{lastProgramId}}", "host": ["{{baseUrl}}"], "path": ["programs", "{{lastProgramId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Articles & Activities (Admin Konten & Publik)",
+      "item": [
+        {
+          "name": "List Articles",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/articles?category=&status=&q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["articles"],
+              "query": [
+                { "key": "category", "value": "" },
+                { "key": "status", "value": "" },
+                { "key": "q", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Article Detail (Auto Increment Views on Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/articles/{{lastArticleId}}", "host": ["{{baseUrl}}"], "path": ["articles", "{{lastArticleId}}"] }
+          }
+        },
+        {
+          "name": "Create Article (Admin Konten)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.success && res.data && res.data.id) {",
+                  "  pm.collectionVariables.set('lastArticleId', res.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Santri Ciampea Raih Juara MHQ Kabupaten Bogor\",\n  \"category\": \"Inspirasi\",\n  \"status\": \"Terbit\",\n  \"date\": \"2026-12-04\",\n  \"image\": \"https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85\",\n  \"summary\": \"Berkat dukungan donatur, santri binaan Ponpes Motivator Qur'an meraih prestasi gemilang.\",\n  \"content\": \"Alhamdulillah, santri tahfidz binaan Yayasan Pondok Pesantren Motivator Qur'an Ciampea kembali mengukir prestasi pada ajang Musabaqah Hifdzil Qur'an tingkat kabupaten.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/articles", "host": ["{{baseUrl}}"], "path": ["articles"] }
+          }
+        },
+        {
+          "name": "Update Article (Admin Konten)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Terbit\",\n  \"summary\": \"Ringkasan artikel diperbarui.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/articles/{{lastArticleId}}", "host": ["{{baseUrl}}"], "path": ["articles", "{{lastArticleId}}"] }
+          }
+        },
+        {
+          "name": "Delete Article (Admin Konten)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/articles/{{lastArticleId}}", "host": ["{{baseUrl}}"], "path": ["articles", "{{lastArticleId}}"] }
+          }
+        },
+        {
+          "name": "List Activities (Galeri Foto)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/activities?programId=&status=&q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["activities"],
+              "query": [
+                { "key": "programId", "value": "" },
+                { "key": "status", "value": "" },
+                { "key": "q", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Activity Photo (Admin Konten)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.success && res.data && res.data.id) {",
+                  "  pm.collectionVariables.set('lastActivityId', res.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"programId\": \"PG-001\",\n  \"title\": \"Distribusi Sembako Jumat Berkah\",\n  \"location\": \"Ciampea, Kab. Bogor\",\n  \"date\": \"2026-12-04\",\n  \"image\": \"https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85\",\n  \"description\": \"Pembagian paket bahan pokok untuk keluarga dhuafa sekitar pesantren.\",\n  \"status\": \"Aktif\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/activities", "host": ["{{baseUrl}}"], "path": ["activities"] }
+          }
+        },
+        {
+          "name": "Update Activity Photo (Admin Konten)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"location\": \"Ciampea & Cibinong, Kab. Bogor\",\n  \"status\": \"Aktif\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/activities/{{lastActivityId}}", "host": ["{{baseUrl}}"], "path": ["activities", "{{lastActivityId}}"] }
+          }
+        },
+        {
+          "name": "Delete Activity Photo (Admin Konten)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenKonten}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/activities/{{lastActivityId}}", "host": ["{{baseUrl}}"], "path": ["activities", "{{lastActivityId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Donations, Gateway Webhook & WhatsApp",
+      "item": [
+        {
+          "name": "Create Public Donation (Guest)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.success && res.data && res.data.id) {",
+                  "  pm.collectionVariables.set('lastDonationId', res.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"programId\": \"PG-001\",\n  \"amount\": 100000,\n  \"isAnonymous\": false,\n  \"donorName\": \"Fulan Bin Fulan\",\n  \"donorPhone\": \"081234567890\",\n  \"channel\": \"qris\",\n  \"notes\": \"Semoga menjadi amal jariyah keluarga\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/donations", "host": ["{{baseUrl}}"], "path": ["donations"] }
+          }
+        },
+        {
+          "name": "Track Public Donations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/donations/track?q={{lastDonationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["donations", "track"],
+              "query": [{ "key": "q", "value": "{{lastDonationId}}" }]
+            }
+          }
+        },
+        {
+          "name": "Get Digital Invoice (/nota)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}/invoice", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}", "invoice"] }
+          }
+        },
+        {
+          "name": "Simulate Sandbox Payment (Settlement)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"settlement\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}/simulate-payment", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}", "simulate-payment"] }
+          }
+        },
+        {
+          "name": "Midtrans Sandbox Webhook Callback",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{lastDonationId}}\",\n  \"transaction_status\": \"settlement\",\n  \"payment_type\": \"qris\",\n  \"gross_amount\": \"100000.00\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/donations/webhook", "host": ["{{baseUrl}}"], "path": ["donations", "webhook"] }
+          }
+        },
+        {
+          "name": "List All Donations (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/donations?status=&channel=&q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["donations"],
+              "query": [
+                { "key": "status", "value": "" },
+                { "key": "channel", "value": "" },
+                { "key": "q", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Manual Donation (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"programId\": \"PG-002\",\n  \"donorName\": \"Haji Abdullah\",\n  \"donorPhone\": \"081311112222\",\n  \"amount\": 500000,\n  \"method\": \"Tunai Sekretariat\",\n  \"notes\": \"Diserahkan langsung di sekretariat Ponpes Ciampea\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/donations/manual", "host": ["{{baseUrl}}"], "path": ["donations", "manual"] }
+          }
+        },
+        {
+          "name": "Get Donation Detail (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}"] }
+          }
+        },
+        {
+          "name": "Verify Donation Manual (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Terverifikasi\",\n  \"rejectionReason\": null\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}/verify", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}", "verify"] }
+          }
+        },
+        {
+          "name": "Update Donation Metadata (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Catatan donasi diperbarui oleh Admin Sedekah\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}"] }
+          }
+        },
+        {
+          "name": "Delete Donation (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}"] }
+          }
+        },
+        {
+          "name": "Get Webhook Logs (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/webhooks/logs", "host": ["{{baseUrl}}"], "path": ["webhooks", "logs"] }
+          }
+        },
+        {
+          "name": "Get Fonnte Device Status (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/whatsapp/device", "host": ["{{baseUrl}}"], "path": ["whatsapp", "device"] }
+          }
+        },
+        {
+          "name": "Send WhatsApp Receipt via Fonnte (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"donationId\": \"KS-24080\",\n  \"phone\": \"085695395012\",\n  \"templateType\": \"receipt\",\n  \"message\": \"Assalamu'alaikum Warahmatullahi Wabarakatuh. Alhamdulillah dana sedekah Anda sebesar Rp 500.000 telah terverifikasi di KitaSedekah.id.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/whatsapp/send", "host": ["{{baseUrl}}"], "path": ["whatsapp", "send"] }
+          }
+        },
+        {
+          "name": "Send WhatsApp Reminder via Fonnte (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"donationId\": \"KS-24081\",\n  \"phone\": \"085695395012\",\n  \"templateType\": \"reminder\",\n  \"message\": \"Assalamu'alaikum Warahmatullahi Wabarakatuh. Pengingat niat baik sedekah Anda untuk Program Paket Pangan menunggu pembayaran.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/whatsapp/send", "host": ["{{baseUrl}}"], "path": ["whatsapp", "send"] }
+          }
+        },
+        {
+          "name": "Get WhatsApp Logs (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/whatsapp/logs", "host": ["{{baseUrl}}"], "path": ["whatsapp", "logs"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "08. Distributions (BAST) & Financial Reports",
+      "item": [
+        {
+          "name": "List Distributions (Publik)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/distributions?programId=&category=&q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["distributions"],
+              "query": [
+                { "key": "programId", "value": "" },
+                { "key": "category", "value": "" },
+                { "key": "q", "value": "" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Distribution BAST Detail (Publik)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/distributions/{{lastDistributionId}}", "host": ["{{baseUrl}}"], "path": ["distributions", "{{lastDistributionId}}"] }
+          }
+        },
+        {
+          "name": "Create Distribution + Auto BAST (Admin Sedekah)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.success && res.data && res.data.id) {",
+                  "  pm.collectionVariables.set('lastDistributionId', res.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"programId\": \"PG-002\",\n  \"recipient\": \"35 Santri Tahfidz Yatim — Ciampea\",\n  \"category\": \"Santri & Pendidikan\",\n  \"beneficiaryCount\": 35,\n  \"amount\": 3500000,\n  \"date\": \"2026-11-20\",\n  \"documentation\": \"https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85\",\n  \"notes\": \"Penyerahan kitab tafsir dan beasiswa makan santri Ponpes Motivator Qur'an.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/distributions", "host": ["{{baseUrl}}"], "path": ["distributions"] }
+          }
+        },
+        {
+          "name": "Update Distribution (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"beneficiaryCount\": 40,\n  \"notes\": \"Catatan penyaluran BAST diperbarui.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/distributions/{{lastDistributionId}}", "host": ["{{baseUrl}}"], "path": ["distributions", "{{lastDistributionId}}"] }
+          }
+        },
+        {
+          "name": "Delete Distribution (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/distributions/{{lastDistributionId}}", "host": ["{{baseUrl}}"], "path": ["distributions", "{{lastDistributionId}}"] }
+          }
+        },
+        {
+          "name": "Get Financial Accountability Report (Admin Sedekah)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/reports/financials", "host": ["{{baseUrl}}"], "path": ["reports", "financials"] }
+          }
+        }
+      ]
+    }
+  ]
+}

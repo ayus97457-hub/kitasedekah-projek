@@ -3,9 +3,10 @@ import {
   FileChartColumn, WalletCards, Plus, Download, Search,
   Calendar, Users, CheckCircle2, ArrowUpRight, ArrowDownRight,
   Landmark, Sparkles, Image as ImageIcon, X, Eye, Pencil, Trash2, Upload,
-  ShieldCheck, Printer, FileText, HeartHandshake, UserCheck
+  ShieldCheck, Printer, FileText, HeartHandshake, UserCheck, MessageSquare, Send
 } from 'lucide-react'
 import { rupiah } from '../data'
+import { distributionApi, whatsappApi } from '../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -35,6 +36,10 @@ export default function TransparencyModule({
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('Semua Kategori')
   const [selectedDoc, setSelectedDoc] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [waDistTarget, setWaDistTarget] = useState(null)
+  const [waDistPhone, setWaDistPhone] = useState('')
+  const [waDistMessage, setWaDistMessage] = useState('')
+  const [waDistSending, setWaDistSending] = useState(false)
 
   // Form for new distribution
   const [form, setForm] = useState({
@@ -166,75 +171,65 @@ export default function TransparencyModule({
     reader.readAsDataURL(file)
   }
 
-  const handleDeleteDistribution = (dist) => {
+  const handleDeleteDistribution = async (dist) => {
     if (confirm(`Hapus catatan penyaluran ${dist.id} (${money(dist.amount)}) untuk ${dist.recipient}?`)) {
-      setDistributions((prev) => prev.filter((d) => d.id !== dist.id))
-      if (selectedDoc?.id === dist.id) setSelectedDoc(null)
-      onShowToast('Penyaluran Dihapus', `Catatan penyaluran ${dist.id} berhasil dihapus.`)
+      try {
+        await distributionApi.remove(dist.id)
+        setDistributions((prev) => prev.filter((d) => d.id !== dist.id))
+        if (selectedDoc?.id === dist.id) setSelectedDoc(null)
+        onShowToast('Penyaluran Dihapus', `Catatan penyaluran ${dist.id} berhasil dihapus.`)
+      } catch (error) {
+        onShowToast('Gagal Menghapus', error.message || 'Gagal menghapus catatan penyaluran.')
+      }
     }
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     if (!form.program || !form.recipient || !form.amount) {
       onShowToast('Validasi Gagal', 'Mohon lengkapi program, penerima manfaat, dan jumlah dana.')
       return
     }
 
-    if (modalMode === 'add') {
-      const nextId = `SL-${String(distributions.length + 1).padStart(3, '0')}`
-      const newDist = {
-        id: nextId,
-        bastRef: form.bastRef || `BAST/${new Date().getFullYear()}/${nextId}`,
-        program: form.program,
-        recipient: form.recipient,
-        category: form.category || 'Fakir Miskin & Dhuafa',
-        beneficiaryCount: Number(form.beneficiaryCount) || 1,
-        amount: Number(form.amount),
-        date: form.date || 'Hari ini',
-        status: 'Tersalurkan',
-        documentation: form.documentation,
-        notes: form.notes
-      }
+    const matchedProgram = programs.find(
+      (p) => p.id === form.program || p.title === form.program
+    )
+    const payload = {
+      programId: matchedProgram?.id || programs[0]?.id,
+      recipient: form.recipient,
+      category: form.category || 'Fakir Miskin & Dhuafa',
+      beneficiaryCount: Number(form.beneficiaryCount) || 1,
+      amount: Number(form.amount),
+      date:
+        form.date && form.date !== 'Hari ini'
+          ? form.date
+          : new Date().toISOString().slice(0, 10),
+      status: 'Tersalurkan',
+      documentation: form.documentation,
+      notes: form.notes
+    }
 
-      setDistributions((prev) => [newDist, ...prev])
-      setShowAddModal(false)
-      onShowToast('Penyaluran Dicatat', `Penyaluran ${money(newDist.amount)} untuk ${newDist.recipient} berhasil disimpan.`)
-    } else {
-      setDistributions((prev) =>
-        prev.map((d) =>
-          d.id === form.id
-            ? {
-                ...d,
-                bastRef: form.bastRef || d.bastRef,
-                program: form.program,
-                recipient: form.recipient,
-                category: form.category,
-                beneficiaryCount: Number(form.beneficiaryCount) || d.beneficiaryCount || 1,
-                amount: Number(form.amount),
-                date: form.date || d.date,
-                documentation: form.documentation,
-                notes: form.notes
-              }
-            : d
+    try {
+      if (modalMode === 'add') {
+        const res = await distributionApi.create(payload)
+        const newDist = res.data
+        setDistributions((prev) => [newDist, ...prev])
+        setShowAddModal(false)
+        onShowToast('Penyaluran Dicatat', `Penyaluran ${money(newDist.amount)} untuk ${newDist.recipient} (${newDist.bastRef}) berhasil disimpan.`)
+      } else {
+        const res = await distributionApi.update(form.id, payload)
+        const updatedDist = res.data
+        setDistributions((prev) =>
+          prev.map((d) => (d.id === form.id ? updatedDist : d))
         )
-      )
-      if (selectedDoc?.id === form.id) {
-        setSelectedDoc((prev) => ({
-          ...prev,
-          bastRef: form.bastRef || prev.bastRef,
-          program: form.program,
-          recipient: form.recipient,
-          category: form.category,
-          beneficiaryCount: Number(form.beneficiaryCount) || prev.beneficiaryCount || 1,
-          amount: Number(form.amount),
-          date: form.date || prev.date,
-          documentation: form.documentation,
-          notes: form.notes
-        }))
+        if (selectedDoc?.id === form.id) {
+          setSelectedDoc(updatedDist)
+        }
+        setShowAddModal(false)
+        onShowToast('Penyaluran Diperbarui', `Penyaluran ${updatedDist.id} berhasil diperbarui.`)
       }
-      setShowAddModal(false)
-      onShowToast('Penyaluran Diperbarui', `Penyaluran ${form.id} berhasil diperbarui.`)
+    } catch (error) {
+      onShowToast('Gagal Menyimpan', error.message || 'Gagal mencatat penyaluran dana.')
     }
   }
 
@@ -244,6 +239,36 @@ export default function TransparencyModule({
 
   const handleDownloadPDF = () => {
     onShowToast('Laporan Keuangan', 'Berkas ringkasan akuntabilitas PDF berhasil disiapkan untuk cetak.')
+  }
+
+  const handleOpenDistributionWa = (dist) => {
+    setWaDistTarget(dist)
+    setWaDistPhone('')
+    setWaDistMessage(
+      `Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nKabar kebaikan: amanah sedekah Anda untuk program *${dist.program}* telah disalurkan kepada *${dist.recipient}* sebesar *${money(dist.amount)}* (${dist.bastRef || dist.id}).\n\nSemoga menjadi amal jariyah dan keberkahan bagi Anda sekeluarga. Aamiin.`
+    )
+  }
+
+  const handleSendDistributionWa = async (e) => {
+    e.preventDefault()
+    if (!waDistPhone.trim() || !waDistMessage.trim()) {
+      onShowToast('Validasi Gagal', 'Masukkan nomor WhatsApp donatur/penerima dan isi pesan.')
+      return
+    }
+    setWaDistSending(true)
+    try {
+      await whatsappApi.send({
+        phone: waDistPhone.trim(),
+        templateType: 'distribution',
+        message: waDistMessage.trim()
+      })
+      onShowToast('Kabar Penyaluran Terkirim', `Notifikasi BAST berhasil dikirim ke ${waDistPhone} via Fonnte API.`)
+      setWaDistTarget(null)
+    } catch (error) {
+      onShowToast('Gagal Kirim WA', error.message || 'Gagal mengirim kabar penyaluran via Fonnte.')
+    } finally {
+      setWaDistSending(false)
+    }
   }
 
   return (
@@ -851,6 +876,13 @@ export default function TransparencyModule({
                   >
                     <Printer size={14} /> Cetak BAST
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDistributionWa(selectedDoc)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-bold text-forest hover:bg-emerald-100"
+                  >
+                    <MessageSquare size={14} /> Kabar BAST (WA)
+                  </button>
                 </div>
 
                 <button
@@ -866,6 +898,75 @@ export default function TransparencyModule({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Kirim Kabar Penyaluran via Fonnte WhatsApp */}
+      {waDistTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={() => setWaDistTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-ink">Kirim Kabar Penyaluran (Fonnte WA)</h3>
+                <p className="text-[11px] text-muted">{waDistTarget.bastRef || waDistTarget.id}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaDistTarget(null)}
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSendDistributionWa} className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-ink mb-1">Nomor WhatsApp Donatur / Tujuan</label>
+                <input
+                  type="text"
+                  required
+                  value={waDistPhone}
+                  onChange={(e) => setWaDistPhone(e.target.value)}
+                  placeholder="08xxxxxxxxxx"
+                  className="w-full rounded-xl border border-slate-200 p-2.5 font-mono outline-none focus:border-forest"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-ink mb-1">Isi Pesan Kabar Penyaluran</label>
+                <textarea
+                  rows={5}
+                  required
+                  value={waDistMessage}
+                  onChange={(e) => setWaDistMessage(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setWaDistTarget(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={waDistSending}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2 font-bold text-white shadow-md hover:bg-forest/90 disabled:opacity-60"
+                >
+                  <Send size={14} />
+                  <span>{waDistSending ? 'Mengirim...' : 'Kirim via Fonnte'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

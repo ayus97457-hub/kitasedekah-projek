@@ -1,60 +1,94 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react';
 import {
-  Wallet, Clock, TrendingUp, CheckCircle2, AlertCircle, BarChart3
-} from 'lucide-react'
+  AlertCircle,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
+import { rupiah } from '../../data';
+import { dashboardApi, donationApi } from '../../services/api';
 
-// Placeholder Dashboard Keuangan untuk Admin Sedekah
-// Data akan diteruskan dari App router context (Modul berikutnya)
-const stats = [
-  {
-    label: 'Total Dana Masuk',
-    value: 'Rp 28.750.000',
-    sub: 'Dana terverifikasi bulan ini',
-    icon: Wallet,
-    color: 'text-emerald-600',
-    bg: 'bg-emerald-50'
-  },
-  {
-    label: 'Transaksi Pending',
-    value: '4',
-    sub: 'Menunggu verifikasi',
-    icon: Clock,
-    color: 'text-amber-600',
-    bg: 'bg-amber-50'
-  },
-  {
-    label: 'Dana Tersalurkan',
-    value: 'Rp 19.200.000',
-    sub: 'Total penyaluran terkonfirmasi',
-    icon: TrendingUp,
-    color: 'text-sky-600',
-    bg: 'bg-sky-50'
-  },
-  {
-    label: 'Saldo Kas',
-    value: 'Rp 9.550.000',
-    sub: 'Dana masuk dikurangi tersalurkan',
-    icon: BarChart3,
-    color: 'text-violet-600',
-    bg: 'bg-violet-50'
-  }
-]
+const money = (n) => rupiah(Number(n || 0)).replace(',00', '');
 
 export default function DashboardKeuangan() {
+  const [finance, setFinance] = useState(null);
+  const [recentDonations, setRecentDonations] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([dashboardApi.finance(), donationApi.list()])
+      .then(([finRes, donRes]) => {
+        if (cancelled) return;
+        setFinance(finRes.data || null);
+        setRecentDonations((donRes.data || []).slice(0, 6));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const stats = [
+    {
+      label: 'Total Dana Masuk',
+      value: money(finance?.totalVerifiedIn ?? 0),
+      sub: `${finance?.verifiedCount ?? 0} transaksi terverifikasi`,
+      icon: Wallet,
+      color: 'text-emerald-600',
+      bg: 'bg-emerald-50',
+    },
+    {
+      label: 'Transaksi Pending',
+      value: String(finance?.pendingCount ?? 0),
+      sub: `Nominal menunggu: ${money(finance?.pendingAmount ?? 0)}`,
+      icon: Clock,
+      color: 'text-amber-600',
+      bg: 'bg-amber-50',
+    },
+    {
+      label: 'Dana Tersalurkan',
+      value: money(finance?.totalDistributed ?? 0),
+      sub: `${finance?.distributionsCount ?? 0} penyaluran (${finance?.totalBeneficiaries ?? 0} penerima)`,
+      icon: TrendingUp,
+      color: 'text-sky-600',
+      bg: 'bg-sky-50',
+    },
+    {
+      label: 'Rasio Penyerapan',
+      value: `${finance?.absorptionRatio ?? 0}%`,
+      sub: 'Rasio penyaluran terhadap donasi terverifikasi',
+      icon: BarChart3,
+      color: 'text-violet-600',
+      bg: 'bg-violet-50',
+    },
+  ];
+
+  const channels = finance?.channelBreakdown || [];
+  const maxChannelAmount = Math.max(
+    ...channels.map((c) => Number(c.verifiedAmount || 0)),
+    1
+  );
+
   return (
     <div className="space-y-6">
-      {/* Page title */}
       <div>
         <h2 className="text-xl font-black text-ink">Dashboard Keuangan</h2>
         <p className="text-xs text-muted mt-0.5">
-          Ringkasan keuangan dan transaksi donasi — data dummy ilustratif
+          {loading
+            ? 'Memuat ringkasan keuangan real-time dari server...'
+            : 'Ringkasan kas masuk, antrean verifikasi, dan penyaluran real-time'}
         </p>
       </div>
 
-      {/* Stat cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((s) => {
-          const Icon = s.icon
+          const Icon = s.icon;
           return (
             <div
               key={s.label}
@@ -71,41 +105,50 @@ export default function DashboardKeuangan() {
                 </div>
               </div>
             </div>
-          )
+          );
         })}
       </div>
 
-      {/* Placeholder grafik */}
       <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-        <p className="mb-1 text-sm font-bold text-ink">Grafik Dana Mingguan</p>
+        <p className="mb-1 text-sm font-bold text-ink">Distribusi Kanal Pembayaran</p>
         <p className="text-xs text-muted mb-4">
-          Visualisasi data transaksi — akan tersedia setelah integrasi data nyata
+          Nominal terverifikasi berdasarkan metode pembayaran
         </p>
-        <div className="flex h-40 items-end justify-around gap-2">
-          {[40, 65, 50, 80, 55, 90, 70].map((h, i) => (
-            <div key={i} className="flex flex-1 flex-col items-center gap-1">
-              <div
-                className="w-full rounded-t-lg bg-gradient-to-t from-forest to-emerald-400 opacity-80 transition-all duration-300"
-                style={{ height: `${h}%` }}
-              />
-              <span className="text-[10px] text-muted">
-                {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'][i]}
-              </span>
-            </div>
-          ))}
-        </div>
+        {channels.length === 0 ? (
+          <p className="text-xs text-muted">Belum ada data transaksi per kanal.</p>
+        ) : (
+          <div className="space-y-3">
+            {channels.map((c) => {
+              const pct = Math.round(
+                (Number(c.verifiedAmount || 0) / maxChannelAmount) * 100
+              );
+              return (
+                <div key={c.method} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-semibold text-ink">
+                      {c.method} ({c.transactionsCount} trx)
+                    </span>
+                    <span className="font-bold text-forest">
+                      {money(c.verifiedAmount)}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-slate-100">
+                    <div
+                      className="h-2 rounded-full bg-gradient-to-r from-forest to-emerald-400"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Status list */}
       <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
         <p className="mb-3 text-sm font-bold text-ink">Transaksi Terbaru</p>
         <div className="space-y-2">
-          {[
-            { id: 'TRX-001', donor: 'Nadia Putri', amount: 'Rp 200.000', status: 'Terverifikasi' },
-            { id: 'TRX-002', donor: 'Rizky Maulana', amount: 'Rp 150.000', status: 'Menunggu' },
-            { id: 'TRX-003', donor: 'Anonim', amount: 'Rp 500.000', status: 'Terverifikasi' },
-            { id: 'TRX-004', donor: 'Hani Susanti', amount: 'Rp 100.000', status: 'Menunggu' }
-          ].map((tx) => (
+          {recentDonations.map((tx) => (
             <div
               key={tx.id}
               className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs"
@@ -120,12 +163,14 @@ export default function DashboardKeuangan() {
                 <span className="text-muted">· {tx.donor}</span>
               </div>
               <div className="flex items-center gap-3">
-                <span className="font-bold text-ink">{tx.amount}</span>
+                <span className="font-bold text-ink">{money(tx.amount)}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                     tx.status === 'Terverifikasi'
                       ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-amber-100 text-amber-700'
+                      : tx.status === 'Ditolak'
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-700'
                   }`}
                 >
                   {tx.status}
@@ -135,10 +180,6 @@ export default function DashboardKeuangan() {
           ))}
         </div>
       </div>
-
-      <p className="text-center text-[11px] text-slate-300">
-        ⚠ Data di atas adalah data dummy ilustratif — bukan transaksi nyata
-      </p>
     </div>
-  )
+  );
 }

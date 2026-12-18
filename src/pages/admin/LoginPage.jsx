@@ -17,31 +17,28 @@ export default function LoginPage() {
   // Tujuan sebelum redirect (jika ada)
   const from = location.state?.from?.pathname || null
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
     setLoading(true)
 
-    // Simulasi delay jaringan (nanti diganti fetch ke API)
-    setTimeout(() => {
-      const result = login(email.trim(), password)
-      setLoading(false)
+    const result = await login(email.trim(), password)
+    setLoading(false)
 
-      if (!result.ok) {
-        setError(result.message)
-        return
-      }
+    if (!result.ok) {
+      setError(result.message)
+      return
+    }
 
-      const user = result.user
-      // Redirect sesuai role, atau ke halaman yang dituju sebelumnya
-      const destination =
-        from ||
-        (user.role === 'Admin Sedekah'
-          ? '/admin/dashboard-keuangan'
-          : '/admin/dashboard-konten')
+    const user = result.user
+    // Redirect sesuai role, atau ke halaman yang dituju sebelumnya
+    const destination =
+      from ||
+      (user.role === 'Admin Sedekah'
+        ? '/admin/dashboard-keuangan'
+        : '/admin/dashboard-konten')
 
-      navigate(destination, { replace: true })
-    }, 600)
+    navigate(destination, { replace: true })
   }
 
   return (

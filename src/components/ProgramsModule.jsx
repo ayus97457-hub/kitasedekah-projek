@@ -5,6 +5,7 @@ import {
   Sparkles, Check, X, Leaf, Upload, Image as ImageIcon
 } from 'lucide-react'
 import { rupiah } from '../data'
+import { programApi } from '../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -130,69 +131,55 @@ export default function ProgramsModule({
     setShowAddModal(true)
   }
 
-  const handleDelete = (id, title) => {
+  const handleDelete = async (id, title) => {
     if (confirm(`Hapus program "${title}"?`)) {
-      setPrograms((prev) => prev.filter((p) => p.id !== id))
-      if (selectedProgram?.id === id) setSelectedProgram(null)
-      onShowToast('Program Dihapus', `Program "${title}" berhasil dihapus dari data lokal.`)
+      try {
+        await programApi.remove(id)
+        setPrograms((prev) => prev.filter((p) => p.id !== id))
+        if (selectedProgram?.id === id) setSelectedProgram(null)
+        onShowToast('Program Dihapus', `Program "${title}" berhasil dihapus dari server.`)
+      } catch (error) {
+        onShowToast('Gagal Menghapus', error.message || `Program "${title}" tidak dapat dihapus.`)
+      }
     }
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     if (!form.title || !form.target) {
       onShowToast('Validasi Gagal', 'Harap isi judul kampanye dan target dana.')
       return
     }
 
-    if (modalMode === 'add') {
-      const newProg = {
-        id: `PG-${String(programs.length + 1).padStart(3, '0')}`,
-        title: form.title,
-        category: form.category,
-        target: Number(form.target),
-        collected: 0,
-        days: Number(form.days) || 30,
-        status: form.status,
-        image: form.image || 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85',
-        donors: 0,
-        description: form.description
-      }
+    const payload = {
+      title: form.title,
+      category: form.category,
+      target: Number(form.target),
+      days: Number(form.days) || 30,
+      status: form.status,
+      image: form.image || 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85',
+      description: form.description || form.title
+    }
 
-      setPrograms((prev) => [newProg, ...prev])
-      setShowAddModal(false)
-      onShowToast('Kampanye Dibuat', `Program "${newProg.title}" berhasil ditambahkan.`)
-    } else {
-      setPrograms((prev) =>
-        prev.map((p) =>
-          p.id === form.id
-            ? {
-                ...p,
-                title: form.title,
-                category: form.category,
-                target: Number(form.target),
-                days: Number(form.days) || 0,
-                status: form.status,
-                image: form.image,
-                description: form.description
-              }
-            : p
-        )
-      )
-      if (selectedProgram?.id === form.id) {
-        setSelectedProgram((prev) => ({
-          ...prev,
-          title: form.title,
-          category: form.category,
-          target: Number(form.target),
-          days: Number(form.days) || 0,
-          status: form.status,
-          image: form.image,
-          description: form.description
-        }))
+    try {
+      if (modalMode === 'add') {
+        const res = await programApi.create(payload)
+        const newProg = res.data
+        setPrograms((prev) => [newProg, ...prev])
+        setShowAddModal(false)
+        onShowToast('Kampanye Dibuat', `Program "${newProg.title}" berhasil ditambahkan.`)
+      } else {
+        const res = await programApi.update(form.id, { ...payload, days: Number(form.days) || 0 })
+        const updatedProg = res.data
+        setPrograms((prev) => prev.map((p) => (p.id === form.id ? updatedProg : p)))
+        if (selectedProgram?.id === form.id) {
+          setSelectedProgram(updatedProg)
+        }
+        setShowAddModal(false)
+        onShowToast('Kampanye Diperbarui', `Program "${updatedProg.title}" berhasil diperbarui.`)
       }
-      setShowAddModal(false)
-      onShowToast('Kampanye Diperbarui', `Program "${form.title}" berhasil diperbarui.`)
+    } catch (error) {
+      onShowToast('Gagal Menyimpan', error.message || 'Gagal menyimpan data program.')
     }
   }
 

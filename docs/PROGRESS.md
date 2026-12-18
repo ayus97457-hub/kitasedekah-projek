@@ -214,7 +214,16 @@ Berdasarkan arahan dosen untuk menghilangkan tumpang-tindih fitur antara transak
 
 ---
 
-## 9. Rencana Kerja Selanjutnya: Tahap Backend
+---
+
+## 10. Catatan Checkpoint Sesi Terakhir (29 November 2026)
+- **Status Proyek:** **Proyek Mata Kuliah Semester 3** (STIKOM El Rahma) — Bukan Skripsi.
+- **Hosting Vercel:** **SUKSES 100% (Production Ready)** — Web online 24 jam nonstop dengan routing SPA tanpa error 404 (`vercel.json`).
+- **Fitur Frontend:** Seluruh 7 Modul + Simulator Notifikasi WhatsApp + Branding Resmi Ponpes Motivator Qur'an Ciampea telah aktif dan siap didemokan ke dosen.
+- **Basis Data:** Berkas `database/schema.sql` (7 tabel utama) dan `database/seed.sql` (data awal pengurus, program, transaksi, BAST) telah siap diimpor ke phpMyAdmin.
+- **Catatan Teknis Arsitektur:** Tombol pintas *Beralih Akun* (Role Switcher) saat ini difungsikan murni untuk kemudahan pengujian prototipe demo dosen. Pada saat backend Node.js/Express diaktifkan, tombol ini akan dihapus dan digantikan dengan otentikasi login resmi menggunakan token JWT.
+- **Rencana Pertemuan Berikutnya:** Menunggu hasil evaluasi dan arahan bimbingan dosen minggu depan.
+- **Kata Kunci Sesi Selanjutnya:** `"mulai progres backend"` untuk langsung memulai pembuatan server API.
 > 🔑 **Kata Kunci Pemicu Sesi Berikutnya:** `"mulai progres backend"`
 
 Saat pengguna mengirimkan pesan dengan kata kunci **"mulai progres backend"**, asisten akan langsung mengeksekusi tahapan backend sesuai urutan berikut:

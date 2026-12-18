@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   Heart, ShieldCheck, Share2, Copy, Check, Users, Clock,
@@ -6,6 +6,7 @@ import {
   FileText, Sparkles, MessageCircle, AlertCircle, ArrowUpRight
 } from 'lucide-react'
 import { rupiah } from '../../data'
+import { publicApi } from '../../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -19,25 +20,40 @@ export default function ProgramDetailPage({
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('story') // 'story' | 'updates' | 'donors'
   const [copied, setCopied] = useState(false)
+  const [detailData, setDetailData] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    publicApi.programDetail(programId)
+      .then((res) => {
+        if (!cancelled && res.data) {
+          setDetailData(res.data)
+        }
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [programId])
 
   // Find program
   const program = useMemo(() => {
-    return programs.find((p) => p.id === programId) || null
-  }, [programs, programId])
+    return detailData || programs.find((p) => p.id === programId) || null
+  }, [detailData, programs, programId])
 
   // Distributions related to this program
   const programDistributions = useMemo(() => {
+    if (detailData?.distributions) return detailData.distributions
     if (!program) return []
     return distributions.filter((d) => d.program.toLowerCase() === program.title.toLowerCase())
-  }, [distributions, program])
+  }, [detailData, distributions, program])
 
   // Donations related to this program (verified only)
   const programDonations = useMemo(() => {
+    if (detailData?.donations) return detailData.donations
     if (!program) return []
     return donations.filter(
       (d) => d.program.toLowerCase() === program.title.toLowerCase() && d.status === 'Terverifikasi'
     )
-  }, [donations, program])
+  }, [detailData, donations, program])
 
   // Other programs for recommendation
   const otherPrograms = useMemo(() => {

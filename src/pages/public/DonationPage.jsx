@@ -1,11 +1,12 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import {
   Heart, ArrowLeft, ArrowRight, ShieldCheck, CheckCircle2,
   Lock, User, Mail, Phone, MessageSquare, Sparkles, QrCode,
   CreditCard, Landmark, AlertCircle
 } from 'lucide-react'
-import { rupiah, paymentChannels } from '../../data'
+import { rupiah, paymentChannels as seedPaymentChannels } from '../../data'
+import { publicApi } from '../../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -42,8 +43,21 @@ export default function DonationPage({
   const [donorName, setDonorName] = useState('')
   const [contact, setContact] = useState('') // WhatsApp or Email
   const [notes, setNotes] = useState('')
+  const [channels, setChannels] = useState(seedPaymentChannels)
   const [selectedChannel, setSelectedChannel] = useState('qris')
   const [errors, setErrors] = useState({})
+
+  useEffect(() => {
+    let cancelled = false
+    publicApi.paymentChannels()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.data) && res.data.length > 0) {
+          setChannels(res.data)
+        }
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
 
   const handleSelectQuick = (val) => {
     setAmount(val)
@@ -72,7 +86,7 @@ export default function DonationPage({
     return err
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     const err = validate()
     if (Object.keys(err).length > 0) {
@@ -80,33 +94,28 @@ export default function DonationPage({
       return
     }
 
-    const channelObj = paymentChannels.find((c) => c.id === selectedChannel) || paymentChannels[0]
-    const trxId = `KS-${Math.floor(24000 + Math.random() * 9000)}`
-    const gatewayRef = `PGW-${selectedChannel.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`
+    const channelObj = channels.find((c) => c.id === selectedChannel) || channels[0]
     const finalDonor = isAnonymous ? 'Hamba Allah' : donorName.trim()
 
-    const newDonation = {
-      id: trxId,
+    const payload = {
       donor: finalDonor,
+      donorName: finalDonor,
+      donorPhone: contact.trim(),
       contact: contact.trim(),
+      isAnonymous,
       program: selectedProgram ? selectedProgram.title : 'Sedekah Umum',
       programId: selectedProgram ? selectedProgram.id : null,
       amount: Number(amount),
-      date: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
       method: channelObj.name,
       channel: selectedChannel,
-      gatewayRef: gatewayRef,
-      gatewayStatus: 'Pending',
-      status: 'Menunggu',
       notes: notes.trim()
     }
 
-    // Save initial transaction
-    onAddDonation(newDonation)
-    onShowToast('Transaksi Dibuat', `Menunggu pembayaran untuk transaksi ${trxId}.`)
-
-    // Navigate to simulated payment screen
-    navigate(`/bayar/${trxId}`)
+    const created = await onAddDonation(payload)
+    if (created?.id) {
+      onShowToast('Transaksi Dibuat', `Menunggu pembayaran untuk transaksi ${created.id}.`)
+      navigate(`/bayar/${created.id}`)
+    }
   }
 
   return (
@@ -213,11 +222,10 @@ export default function DonationPage({
                       key={amt}
                       type="button"
                       onClick={() => handleSelectQuick(amt)}
-                      className={`rounded-2xl border p-3 text-center transition ${
-                        isSelected
+                      className={`rounded-2xl border p-3 text-center transition ${isSelected
                           ? 'border-forest bg-forest text-white shadow-md shadow-emerald-900/15'
                           : 'border-slate-200 bg-white text-slate-800 hover:border-emerald-300 hover:bg-emerald-50/30'
-                      }`}
+                        }`}
                     >
                       <span className="block text-xs font-extrabold">{money(amt)}</span>
                     </button>
@@ -241,9 +249,8 @@ export default function DonationPage({
                     value={customAmount}
                     onChange={handleCustomChange}
                     placeholder="Contoh: 150000 (Minimal Rp 10.000)"
-                    className={`w-full rounded-2xl border py-2.5 pl-11 pr-4 text-xs font-extrabold text-ink outline-none transition focus:border-forest ${
-                      errors.amount ? 'border-red-400 bg-red-50/20' : 'border-slate-200 bg-slate-50/50'
-                    }`}
+                    className={`w-full rounded-2xl border py-2.5 pl-11 pr-4 text-xs font-extrabold text-ink outline-none transition focus:border-forest ${errors.amount ? 'border-red-400 bg-red-50/20' : 'border-slate-200 bg-slate-50/50'
+                      }`}
                   />
                 </div>
                 {errors.amount && (
@@ -298,9 +305,8 @@ export default function DonationPage({
                           if (errors.donorName) setErrors((prev) => ({ ...prev, donorName: null }))
                         }}
                         placeholder="Misal: Bapak H. Hendra / Siti Fatimah"
-                        className={`w-full rounded-2xl border py-2.5 pl-10 pr-4 text-xs font-medium text-ink outline-none transition focus:border-forest ${
-                          errors.donorName ? 'border-red-400 bg-red-50/20' : 'border-slate-200 bg-slate-50/50'
-                        }`}
+                        className={`w-full rounded-2xl border py-2.5 pl-10 pr-4 text-xs font-medium text-ink outline-none transition focus:border-forest ${errors.donorName ? 'border-red-400 bg-red-50/20' : 'border-slate-200 bg-slate-50/50'
+                          }`}
                       />
                     </div>
                     {errors.donorName && (
@@ -323,9 +329,8 @@ export default function DonationPage({
                         if (errors.contact) setErrors((prev) => ({ ...prev, contact: null }))
                       }}
                       placeholder="08xxxxxxxxxx atau email@anda.com"
-                      className={`w-full rounded-2xl border py-2.5 pl-10 pr-4 text-xs font-medium text-ink outline-none transition focus:border-forest ${
-                        errors.contact ? 'border-red-400 bg-red-50/20' : 'border-slate-200 bg-slate-50/50'
-                      }`}
+                      className={`w-full rounded-2xl border py-2.5 pl-10 pr-4 text-xs font-medium text-ink outline-none transition focus:border-forest ${errors.contact ? 'border-red-400 bg-red-50/20' : 'border-slate-200 bg-slate-50/50'
+                        }`}
                     />
                   </div>
                   {errors.contact ? (
@@ -368,16 +373,15 @@ export default function DonationPage({
               </div>
 
               <div className="space-y-2.5">
-                {paymentChannels.map((ch) => {
+                {channels.map((ch) => {
                   const isChecked = selectedChannel === ch.id
                   return (
                     <label
                       key={ch.id}
-                      className={`flex cursor-pointer items-center justify-between rounded-2xl border p-3.5 transition ${
-                        isChecked
+                      className={`flex cursor-pointer items-center justify-between rounded-2xl border p-3.5 transition ${isChecked
                           ? 'border-forest bg-emerald-50/40 shadow-xs'
                           : 'border-slate-200 bg-white hover:border-slate-300'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center gap-3">
                         <input

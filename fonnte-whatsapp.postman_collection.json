@@ -1,0 +1,160 @@
+{
+  "info": {
+    "_postman_id": "b8c7d6e5-4321-4f6a-9b0c-fonntewhatsappv1",
+    "name": "Fonnte WhatsApp Gateway - Kitasedekah.id",
+    "description": "Koleksi Postman khusus pengujian integrasi WhatsApp Gateway Fonnte pada backend Kitasedekah.id maupun langsung ke API Fonnte (api.fonnte.com). Isi variable fonnteToken dengan Device Token Fonnte Anda pada tab Variables.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api/v1", "type": "string" },
+    { "key": "tokenSedekah", "value": "", "type": "string" },
+    { "key": "fonnteBaseUrl", "value": "https://api.fonnte.com", "type": "string" },
+    { "key": "fonnteToken", "value": "ISI_DENGAN_TOKEN_FONNTE_ANDA", "type": "string" },
+    { "key": "targetPhone", "value": "085695395012", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "01. Via Backend Kitasedekah.id",
+      "item": [
+        {
+          "name": "Login Admin Sedekah (Ambil JWT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.success && res.data && res.data.token) {",
+                  "  pm.collectionVariables.set('tokenSedekah', res.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ahmad.fauzi@kitasedekah.id\",\n  \"password\": \"demo123\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] }
+          }
+        },
+        {
+          "name": "Cek Status Device Fonnte",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/whatsapp/device", "host": ["{{baseUrl}}"], "path": ["whatsapp", "device"] }
+          }
+        },
+        {
+          "name": "Kirim Pesan WA - Tanda Terima Sedekah (receipt)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"donationId\": \"KS-24080\",\n  \"phone\": \"{{targetPhone}}\",\n  \"templateType\": \"receipt\",\n  \"message\": \"Assalamu'alaikum Warahmatullahi Wabarakatuh.\\n\\nAlhamdulillah, dana sedekah Anda sebesar *Rp 500.000* untuk program *Beasiswa Santri Penghafal Qur'an* telah terverifikasi sah di KitaSedekah.id.\\n\\nJazakumullah khairan katsiran.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/whatsapp/send", "host": ["{{baseUrl}}"], "path": ["whatsapp", "send"] }
+          }
+        },
+        {
+          "name": "Kirim Pesan WA - Pengingat Pembayaran (reminder)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"donationId\": \"KS-24081\",\n  \"phone\": \"{{targetPhone}}\",\n  \"templateType\": \"reminder\",\n  \"message\": \"Assalamu'alaikum Warahmatullahi Wabarakatuh.\\n\\nPengingat sedekah Anda sebesar *Rp 250.000* untuk *Paket Pangan untuk Keluarga* masih menunggu pembayaran.\\n\\nTerima kasih.\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/whatsapp/send", "host": ["{{baseUrl}}"], "path": ["whatsapp", "send"] }
+          }
+        },
+        {
+          "name": "Kirim Pesan WA - Kabar Penyaluran (distribution)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{targetPhone}}\",\n  \"templateType\": \"distribution\",\n  \"message\": \"Assalamu'alaikum Warahmatullahi Wabarakatuh.\\n\\nKabar kebaikan: amanah sedekah Anda telah disalurkan kepada 42 keluarga dhuafa di Cibinong (BAST/2026/SL-009).\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/whatsapp/send", "host": ["{{baseUrl}}"], "path": ["whatsapp", "send"] }
+          }
+        },
+        {
+          "name": "Lihat Riwayat Log WhatsApp",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{tokenSedekah}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/whatsapp/logs?donationId=",
+              "host": ["{{baseUrl}}"],
+              "path": ["whatsapp", "logs"],
+              "query": [{ "key": "donationId", "value": "" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Direct Fonnte API (api.fonnte.com)",
+      "item": [
+        {
+          "name": "Fonnte - Device Status",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "{{fonnteToken}}" }
+            ],
+            "url": { "raw": "{{fonnteBaseUrl}}/device", "host": ["{{fonnteBaseUrl}}"], "path": ["device"] }
+          }
+        },
+        {
+          "name": "Fonnte - Send Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "{{fonnteToken}}" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "target", "value": "{{targetPhone}}", "type": "text" },
+                { "key": "message", "value": "Halo dari KitaSedekah.id via Fonnte WhatsApp Gateway!", "type": "text" },
+                { "key": "countryCode", "value": "62", "type": "text" }
+              ]
+            },
+            "url": { "raw": "{{fonnteBaseUrl}}/send", "host": ["{{fonnteBaseUrl}}"], "path": ["send"] }
+          }
+        },
+        {
+          "name": "Fonnte - Validate WhatsApp Number",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "{{fonnteToken}}" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "target", "value": "{{targetPhone}}", "type": "text" },
+                { "key": "countryCode", "value": "62", "type": "text" }
+              ]
+            },
+            "url": { "raw": "{{fonnteBaseUrl}}/validate", "host": ["{{fonnteBaseUrl}}"], "path": ["validate"] }
+          }
+        }
+      ]
+    }
+  ]
+}
