@@ -220,11 +220,15 @@ export async function getMidtransStatusSync(req, res, next) {
   }
 }
 
-export function getMidtransConfig(req, res) {
-  const data = fetchPublicMidtransConfig();
-  return sendSuccess(res, {
-    statusCode: 200,
-    message: 'Konfigurasi publik Midtrans berhasil diambil',
-    data,
-  });
+export function getMidtransConfig(req, res, next) {
+  try {
+    const data = fetchPublicMidtransConfig();
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Konfigurasi publik Midtrans berhasil diambil',
+      data,
+    });
+  } catch (error) {
+    return next(error);
+  }
 }

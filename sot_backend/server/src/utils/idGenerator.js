@@ -28,9 +28,8 @@ export function formatBastRef(distributionId, dateValue) {
 /**
  * Menghasilkan referensi gateway unik (misal PGW-QRS-882319).
  */
-export function generateGatewayRef(channelId = 'snap') {
+export function generateGatewayRef(channelId = 'qris') {
   const codeMap = {
-    snap: 'SNP',
     qris: 'QRS',
     bca_va: 'BCA',
     mandiri_va: 'MND',

@@ -2,8 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import {
   Clock, CheckCircle2, XCircle, ArrowLeft, Copy, Check,
-  QrCode, Landmark, CreditCard, ShieldCheck, Zap, AlertCircle,
-  ExternalLink, FileText, ChevronDown, ChevronUp, Sparkles
+  ShieldCheck, Zap, AlertCircle, ExternalLink, FileText
 } from 'lucide-react'
 import { rupiah } from '../../data'
 import { donationApi } from '../../services/api'
@@ -27,10 +26,8 @@ export default function PaymentPage({
   const location = useLocation()
   const skipAutoSnap = Boolean(location.state?.skipAutoSnap)
 
-  const [copiedVa, setCopiedVa] = useState(false)
   const [copiedAmount, setCopiedAmount] = useState(false)
-  const [timeLeft, setTimeLeft] = useState(899) // 15 mins for QRIS/VA
-  const [openGuide, setOpenGuide] = useState('mbanking')
+  const [timeLeft, setTimeLeft] = useState(899) // 15 mins countdown
   const [isProcessing, setIsProcessing] = useState(false)
   const [isOpeningSnap, setIsOpeningSnap] = useState(false)
   const [isSyncingMidtrans, setIsSyncingMidtrans] = useState(false)
@@ -83,24 +80,6 @@ export default function PaymentPage({
     const mins = Math.floor(seconds / 60)
     const secs = seconds % 60
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-  }
-
-  // Simulated VA Number based on ID
-  const vaNumber = useMemo(() => {
-    if (!donation) return '880812345678'
-    const cleanId = (donation.id || '').replace(/\D/g, '') || '9901'
-    const methodName = donation.method || ''
-    if (methodName.includes('BCA')) return `8277 08${cleanId} 9921`
-    if (methodName.includes('Mandiri')) return `8950 80${cleanId} 4410`
-    if (methodName.includes('BRI')) return `1288 00${cleanId} 7732`
-    return `8808 12${cleanId} 5541`
-  }, [donation])
-
-  const handleCopyVa = () => {
-    navigator.clipboard.writeText(vaNumber.replace(/\s/g, ''))
-    setCopiedVa(true)
-    setTimeout(() => setCopiedVa(false), 2000)
-    onShowToast('Nomor VA Disalin', 'Nomor Virtual Account telah disalin ke papan klip.')
   }
 
   const handleCopyAmount = () => {
@@ -238,11 +217,7 @@ export default function PaymentPage({
 
   const isVerified = donation.status === 'Terverifikasi'
   const isRejected = donation.status === 'Ditolak'
-  const channelCode = donation.channel || ''
   const methodLabel = donation.method || 'Midtrans Snap'
-  const isMidtransOnly = !channelCode && methodLabel.toLowerCase().includes('midtrans')
-  const isQris = !isMidtransOnly && (channelCode === 'qris' || methodLabel.includes('QRIS'))
-  const isVa = !isMidtransOnly && (channelCode.includes('va') || methodLabel.includes('Virtual Account'))
 
   return (
     <div className="min-h-screen bg-[#f7faf7] text-ink antialiased">
@@ -386,7 +361,7 @@ export default function PaymentPage({
             </div>
           )}
 
-          {/* Conditional Status / Fallback Details */}
+          {/* Conditional Status */}
           {isVerified ? (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 text-center">
               <div className="mx-auto mb-2 grid h-12 w-12 place-items-center rounded-2xl bg-forest text-white shadow-md">
@@ -425,121 +400,7 @@ export default function PaymentPage({
                 </Link>
               </div>
             </div>
-          ) : isMidtransOnly ? (
-            null
-          ) : isQris ? (
-            /* QRIS VIEW */
-            <div className="space-y-4">
-              <div className="rounded-2xl border-2 border-dashed border-emerald-200 bg-emerald-50/30 p-6 text-center">
-                <p className="text-xs font-bold text-slate-800">Scan QRIS Dinamis Kitasedekah</p>
-                <p className="mt-0.5 text-[11px] text-muted">
-                  Buka aplikasi BCA Mobile, GoPay, OVO, Dana, ShopeePay, atau Livin Mandiri
-                </p>
-
-                {/* Simulated QR Code Canvas Frame */}
-                <div className="mx-auto my-4 max-w-[220px] rounded-2xl bg-white p-4 shadow-md border border-slate-200">
-                  <div className="relative aspect-square w-full rounded-xl bg-slate-900 p-2 flex flex-col items-center justify-between">
-                    {/* Simulated QR pattern representation */}
-                    <div className="flex w-full justify-between">
-                      <div className="h-9 w-9 rounded-md border-4 border-white bg-slate-900" />
-                      <div className="h-9 w-9 rounded-md border-4 border-white bg-slate-900" />
-                    </div>
-                    <div className="my-auto text-center">
-                      <QrCode size={56} className="text-white mx-auto opacity-90" />
-                      <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400">
-                        QRIS RESMI
-                      </span>
-                    </div>
-                    <div className="flex w-full justify-between">
-                      <div className="h-9 w-9 rounded-md border-4 border-white bg-slate-900" />
-                      <div className="h-3 w-3 bg-emerald-400 rounded-full" />
-                    </div>
-                  </div>
-                  <p className="mt-2 text-[10px] font-bold text-slate-600">NMID: ID1020268892109</p>
-                </div>
-
-                <p className="text-xs font-extrabold text-forest">
-                  Nominal Pas: {money(donation.amount)}
-                </p>
-              </div>
-            </div>
-          ) : isVa ? (
-            /* VIRTUAL ACCOUNT VIEW */
-            <div className="space-y-4">
-              <div className="rounded-2xl border border-slate-200 bg-gradient-to-r from-emerald-50/60 to-white p-5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                  Nomor Virtual Account ({donation.method})
-                </span>
-                <div className="mt-2 flex items-center justify-between rounded-2xl bg-white p-3.5 border border-emerald-200 shadow-xs">
-                  <span className="font-mono text-lg sm:text-2xl font-black text-slate-900 tracking-wider">
-                    {vaNumber}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyVa}
-                    className="flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-forest/90"
-                  >
-                    {copiedVa ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copiedVa ? 'Tersalin' : 'Salin'}</span>
-                  </button>
-                </div>
-                <p className="mt-2 text-[11px] text-muted">
-                  Nama Akun VA: <span className="font-bold text-slate-800">Kitasedekah - {donation.donor}</span>
-                </p>
-              </div>
-
-              {/* Collapsible Payment Guides */}
-              <div className="space-y-2 text-xs">
-                <div className="rounded-2xl border border-slate-200 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setOpenGuide(openGuide === 'mbanking' ? '' : 'mbanking')}
-                    className="flex w-full items-center justify-between bg-slate-50 p-3.5 font-bold text-slate-800 text-left"
-                  >
-                    <span>Petunjuk Transfer via Mobile Banking (M-Banking)</span>
-                    {openGuide === 'mbanking' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                  </button>
-                  {openGuide === 'mbanking' && (
-                    <ol className="list-decimal space-y-1.5 p-4 pl-8 text-slate-600 bg-white">
-                      <li>Buka aplikasi Mobile Banking pilihan Anda lalu lakukan login.</li>
-                      <li>Pilih menu <strong>Transfer</strong> &gt; <strong>Virtual Account</strong>.</li>
-                      <li>Masukkan Nomor Virtual Account: <strong className="font-mono text-ink">{vaNumber.replace(/\s/g, '')}</strong>.</li>
-                      <li>Periksa nama penerima dan nominal tagihan (<strong className="text-forest">{money(donation.amount)}</strong>).</li>
-                      <li>Konfirmasi transaksi dan masukkan PIN transaksi Anda. Selesai.</li>
-                    </ol>
-                  )}
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setOpenGuide(openGuide === 'atm' ? '' : 'atm')}
-                    className="flex w-full items-center justify-between bg-slate-50 p-3.5 font-bold text-slate-800 text-left"
-                  >
-                    <span>Petunjuk Transfer via Mesin ATM</span>
-                    {openGuide === 'atm' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                  </button>
-                  {openGuide === 'atm' && (
-                    <ol className="list-decimal space-y-1.5 p-4 pl-8 text-slate-600 bg-white">
-                      <li>Masukkan Kartu ATM dan PIN Anda di mesin ATM.</li>
-                      <li>Pilih menu <strong>Transaksi Lainnya</strong> &gt; <strong>Pembayaran</strong> &gt; <strong>Virtual Account</strong>.</li>
-                      <li>Ketikkan Nomor Virtual Account <strong>{vaNumber.replace(/\s/g, '')}</strong> lalu tekan Benar.</li>
-                      <li>Pastikan nominal sedekah sesuai, lalu selesaikan pembayaran.</li>
-                    </ol>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : (
-            /* E-WALLET DIRECT */
-            <div className="rounded-2xl border border-slate-200 p-5 text-center">
-              <CreditCard size={32} className="mx-auto text-forest mb-2" />
-              <p className="text-xs font-bold text-ink">Aplikasi E-Wallet Siap Memproses</p>
-              <p className="mt-1 text-[11px] text-muted">
-                Silakan buka aplikasi {donation.method} pada ponsel Anda untuk menyelesaikan otorisasi pembayaran.
-              </p>
-            </div>
-          )}
+          ) : null}
 
           {/* SIMULATED PAYMENT GATEWAY WEBHOOK (CORE FEATURE) */}
           {!isVerified && !isRejected && (

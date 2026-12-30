@@ -10,11 +10,88 @@ const CHANNEL_PAYMENT_MAP = {
   gopay: ['gopay', 'shopeepay'],
 };
 
+/**
+ * Memvalidasi konsistensi seluruh konfigurasi Midtrans (Sandbox vs Production)
+ * agar key SB-Mid-* tidak tercampur dengan key Production Mid-*.
+ */
+export function validateMidtransConfig({ throwOnError = true } = {}) {
+  const { isProduction, serverKey, clientKey, secretKey, snapUrl, apiUrl } =
+    env.midtrans;
+  const errors = [];
+
+  if (!isProduction) {
+    if (serverKey && !serverKey.startsWith('SB-Mid-server-')) {
+      errors.push(
+        "MIDTRANS_IS_PRODUCTION=false (Sandbox), tetapi MIDTRANS_SERVER_KEY harus berawalan 'SB-Mid-server-'."
+      );
+    }
+    if (clientKey && !clientKey.startsWith('SB-Mid-client-')) {
+      errors.push(
+        "MIDTRANS_IS_PRODUCTION=false (Sandbox), tetapi MIDTRANS_CLIENT_KEY harus berawalan 'SB-Mid-client-'."
+      );
+    }
+    if (secretKey && !secretKey.startsWith('SB-Mid-')) {
+      errors.push(
+        "MIDTRANS_IS_PRODUCTION=false (Sandbox), tetapi MIDTRANS_SECRET_KEY menggunakan key Production (harus berawalan 'SB-Mid-' atau kosongkan)."
+      );
+    }
+    if (!snapUrl.includes('sandbox.midtrans.com')) {
+      errors.push(
+        'MIDTRANS_IS_PRODUCTION=false (Sandbox), tetapi MIDTRANS_SNAP_URL tidak mengarah ke sandbox.midtrans.com.'
+      );
+    }
+    if (!apiUrl.includes('sandbox.midtrans.com')) {
+      errors.push(
+        'MIDTRANS_IS_PRODUCTION=false (Sandbox), tetapi MIDTRANS_API_URL tidak mengarah ke sandbox.midtrans.com.'
+      );
+    }
+  } else {
+    if (serverKey && (!serverKey.startsWith('Mid-server-') || serverKey.startsWith('SB-'))) {
+      errors.push(
+        "MIDTRANS_IS_PRODUCTION=true (Production), tetapi MIDTRANS_SERVER_KEY harus berawalan 'Mid-server-' (bukan Sandbox 'SB-')."
+      );
+    }
+    if (clientKey && (!clientKey.startsWith('Mid-client-') || clientKey.startsWith('SB-'))) {
+      errors.push(
+        "MIDTRANS_IS_PRODUCTION=true (Production), tetapi MIDTRANS_CLIENT_KEY harus berawalan 'Mid-client-' (bukan Sandbox 'SB-')."
+      );
+    }
+    if (secretKey && secretKey.startsWith('SB-')) {
+      errors.push(
+        "MIDTRANS_IS_PRODUCTION=true (Production), tetapi MIDTRANS_SECRET_KEY masih menggunakan key Sandbox ('SB-')."
+      );
+    }
+    if (snapUrl.includes('sandbox.midtrans.com')) {
+      errors.push(
+        'MIDTRANS_IS_PRODUCTION=true (Production), tetapi MIDTRANS_SNAP_URL masih mengarah ke sandbox.midtrans.com.'
+      );
+    }
+    if (apiUrl.includes('sandbox.midtrans.com')) {
+      errors.push(
+        'MIDTRANS_IS_PRODUCTION=true (Production), tetapi MIDTRANS_API_URL masih mengarah ke sandbox.midtrans.com.'
+      );
+    }
+  }
+
+  const valid = errors.length === 0;
+  if (!valid && throwOnError) {
+    throw new AppError(
+      `Konfigurasi Midtrans tidak konsisten: ${errors[0]}`,
+      500,
+      'MIDTRANS_CONFIG_MISMATCH',
+      errors.map((message) => ({ message }))
+    );
+  }
+
+  return { valid, errors };
+}
+
 export function isMidtransConfigured() {
   return Boolean(env.midtrans.serverKey);
 }
 
 function getBasicAuthHeader() {
+  validateMidtransConfig({ throwOnError: true });
   if (!env.midtrans.serverKey) {
     throw new AppError(
       'MIDTRANS_SERVER_KEY belum dikonfigurasi pada server/.env',
@@ -27,9 +104,15 @@ function getBasicAuthHeader() {
 }
 
 export function getPublicMidtransConfig() {
+  validateMidtransConfig({ throwOnError: true });
+  const mode = env.midtrans.isProduction ? 'production' : 'sandbox';
+  const configured = isMidtransConfigured();
+  const readyForPopup = configured && Boolean(env.midtrans.clientKey);
+
   return {
-    configured: isMidtransConfigured(),
-    mode: env.midtrans.isProduction ? 'production' : 'sandbox',
+    configured,
+    readyForPopup,
+    mode,
     clientKey: env.midtrans.clientKey || null,
     snapScriptUrl: env.midtrans.isProduction
       ? 'https://app.midtrans.com/snap/snap.js'
@@ -53,6 +136,7 @@ export async function createSnapTransaction({
     return null;
   }
 
+  const authHeader = getBasicAuthHeader();
   const grossAmount = Math.round(Number(amount));
   const payload = {
     transaction_details: {
@@ -82,7 +166,7 @@ export async function createSnapTransaction({
     response = await fetch(env.midtrans.snapUrl, {
       method: 'POST',
       headers: {
-        Authorization: getBasicAuthHeader(),
+        Authorization: authHeader,
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
@@ -120,6 +204,7 @@ export async function createSnapTransaction({
  * Mengambil status transaksi langsung dari Midtrans Core API v2 (/v2/{order_id}/status).
  */
 export async function getMidtransTransactionStatus(orderId) {
+  const authHeader = getBasicAuthHeader();
   let response;
   try {
     response = await fetch(
@@ -127,7 +212,7 @@ export async function getMidtransTransactionStatus(orderId) {
       {
         method: 'GET',
         headers: {
-          Authorization: getBasicAuthHeader(),
+          Authorization: authHeader,
           Accept: 'application/json',
         },
       }
@@ -171,6 +256,8 @@ export function verifyMidtransWebhookSignature(payload) {
   if (!signature_key) {
     return { verified: false, skipped: true };
   }
+
+  validateMidtransConfig({ throwOnError: true });
 
   if (!order_id || !status_code || gross_amount === undefined) {
     throw new AppError(

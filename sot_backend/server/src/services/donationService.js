@@ -166,13 +166,7 @@ export async function createPublicDonation(payload) {
     ? 'Hamba Allah'
     : String(payload.donorName || '').trim();
   const donorPhone = String(payload.donorPhone || '').trim();
-  const rawChannel = payload.channel ? String(payload.channel).trim() : '';
-  const useAllSnapChannels =
-    !rawChannel ||
-    ['midtrans', 'midtrans_snap', 'snap', 'all'].includes(
-      rawChannel.toLowerCase()
-    );
-  const channelId = useAllSnapChannels ? null : rawChannel;
+  const channelId = String(payload.channel || 'qris').trim();
   const notes = String(payload.notes || '').trim();
 
   if (!programId) {
@@ -195,7 +189,7 @@ export async function createPublicDonation(payload) {
 
   const [program, channel, configs] = await Promise.all([
     findProgramById(programId),
-    channelId ? findPaymentChannelById(channelId) : Promise.resolve(null),
+    findPaymentChannelById(channelId),
     findAllConfigs(),
   ]);
 
@@ -209,7 +203,7 @@ export async function createPublicDonation(payload) {
       'UNPROCESSABLE_ENTITY'
     );
   }
-  if (channelId && (!channel || channel.channel_status !== 'Online')) {
+  if (!channel || channel.channel_status !== 'Online') {
     throw new AppError(
       `Kanal pembayaran '${channelId}' tidak tersedia atau sedang offline`,
       422,
@@ -219,9 +213,6 @@ export async function createPublicDonation(payload) {
 
   const expiryConfig = configs.find((c) => c.config_key === 'payment_expiry_minutes');
   const expiryMinutes = Number(expiryConfig?.config_value || 15);
-  const paymentMethodLabel = channel
-    ? channel.channel_name
-    : String(payload.method || 'Midtrans Snap').trim() || 'Midtrans Snap';
 
   const created = await withTransaction(async (conn) => {
     const donorId = await resolveOrCreateDonor(conn, {
@@ -232,7 +223,7 @@ export async function createPublicDonation(payload) {
 
     const lastDonationId = await findLastDonationId(conn);
     const newDonationId = formatPrefixedSequence('KS', lastDonationId, 5);
-    const gatewayRef = generateGatewayRef(channel ? channel.id : 'snap');
+    const gatewayRef = generateGatewayRef(channel.id);
 
     return insertDonation(conn, {
       id: newDonationId,
@@ -244,8 +235,8 @@ export async function createPublicDonation(payload) {
       wa_notified: false,
       amount,
       transaction_date: toMysqlDateTime(),
-      payment_method: paymentMethodLabel,
-      channel_id: channel ? channel.id : null,
+      payment_method: channel.channel_name,
+      channel_id: channel.id,
       gateway_ref: gatewayRef,
       gateway_status: 'Pending',
       donation_status: 'Menunggu',
@@ -266,7 +257,7 @@ export async function createPublicDonation(payload) {
         donorPhone,
         programId: program.id,
         programTitle: program.title,
-        channelId: channel ? channel.id : null,
+        channelId: channel.id,
       });
     } catch (err) {
       midtransError = err.message;
