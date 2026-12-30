@@ -130,6 +130,10 @@ export const donationApi = {
       method: 'POST',
       body: JSON.stringify({ action }),
     }),
+  midtransConfig: () => apiRequest('/donations/midtrans-config'),
+  createSnapToken: (id) =>
+    apiRequest(`/donations/${id}/snap-token`, { method: 'POST' }),
+  syncMidtransStatus: (id) => apiRequest(`/donations/${id}/midtrans-status`),
   list: (params = '') => apiRequest(`/donations${params}`),
   createManual: (body) =>
     apiRequest('/donations/manual', {

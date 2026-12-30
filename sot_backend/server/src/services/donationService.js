@@ -30,6 +30,13 @@ import {
   findProgramById,
   incrementProgramCollected,
 } from '../repositories/programRepository.js';
+import {
+  createSnapTransaction,
+  getMidtransTransactionStatus,
+  getPublicMidtransConfig,
+  isMidtransConfigured,
+  verifyMidtransWebhookSignature,
+} from './midtransService.js';
 import { AppError } from '../utils/appError.js';
 import {
   formatPrefixedSequence,
@@ -159,7 +166,13 @@ export async function createPublicDonation(payload) {
     ? 'Hamba Allah'
     : String(payload.donorName || '').trim();
   const donorPhone = String(payload.donorPhone || '').trim();
-  const channelId = String(payload.channel || 'qris').trim();
+  const rawChannel = payload.channel ? String(payload.channel).trim() : '';
+  const useAllSnapChannels =
+    !rawChannel ||
+    ['midtrans', 'midtrans_snap', 'snap', 'all'].includes(
+      rawChannel.toLowerCase()
+    );
+  const channelId = useAllSnapChannels ? null : rawChannel;
   const notes = String(payload.notes || '').trim();
 
   if (!programId) {
@@ -182,7 +195,7 @@ export async function createPublicDonation(payload) {
 
   const [program, channel, configs] = await Promise.all([
     findProgramById(programId),
-    findPaymentChannelById(channelId),
+    channelId ? findPaymentChannelById(channelId) : Promise.resolve(null),
     findAllConfigs(),
   ]);
 
@@ -196,7 +209,7 @@ export async function createPublicDonation(payload) {
       'UNPROCESSABLE_ENTITY'
     );
   }
-  if (!channel || channel.channel_status !== 'Online') {
+  if (channelId && (!channel || channel.channel_status !== 'Online')) {
     throw new AppError(
       `Kanal pembayaran '${channelId}' tidak tersedia atau sedang offline`,
       422,
@@ -206,6 +219,9 @@ export async function createPublicDonation(payload) {
 
   const expiryConfig = configs.find((c) => c.config_key === 'payment_expiry_minutes');
   const expiryMinutes = Number(expiryConfig?.config_value || 15);
+  const paymentMethodLabel = channel
+    ? channel.channel_name
+    : String(payload.method || 'Midtrans Snap').trim() || 'Midtrans Snap';
 
   const created = await withTransaction(async (conn) => {
     const donorId = await resolveOrCreateDonor(conn, {
@@ -216,7 +232,7 @@ export async function createPublicDonation(payload) {
 
     const lastDonationId = await findLastDonationId(conn);
     const newDonationId = formatPrefixedSequence('KS', lastDonationId, 5);
-    const gatewayRef = generateGatewayRef(channel.id);
+    const gatewayRef = generateGatewayRef(channel ? channel.id : 'snap');
 
     return insertDonation(conn, {
       id: newDonationId,
@@ -228,8 +244,8 @@ export async function createPublicDonation(payload) {
       wa_notified: false,
       amount,
       transaction_date: toMysqlDateTime(),
-      payment_method: channel.channel_name,
-      channel_id: channel.id,
+      payment_method: paymentMethodLabel,
+      channel_id: channel ? channel.id : null,
       gateway_ref: gatewayRef,
       gateway_status: 'Pending',
       donation_status: 'Menunggu',
@@ -238,10 +254,97 @@ export async function createPublicDonation(payload) {
   });
 
   const dto = mapDonationDto(created);
+  let midtrans = null;
+  let midtransError = null;
+
+  if (isMidtransConfigured() && payload.skipGateway !== true) {
+    try {
+      midtrans = await createSnapTransaction({
+        orderId: created.id,
+        amount,
+        donorName,
+        donorPhone,
+        programId: program.id,
+        programTitle: program.title,
+        channelId: channel ? channel.id : null,
+      });
+    } catch (err) {
+      midtransError = err.message;
+    }
+  }
+
   return {
     ...dto,
     paymentInstruction: buildPaymentInstruction(created, expiryMinutes),
+    midtrans,
+    ...(midtransError ? { midtransError } : {}),
   };
+}
+
+/**
+ * Membuat / menyegarkan token Midtrans Snap untuk transaksi berstatus Menunggu.
+ */
+export async function createMidtransSnapForDonation(id) {
+  const donation = await findDonationById(id);
+  if (!donation) {
+    throw new AppError(`Transaksi donasi ${id} tidak ditemukan`, 404, 'NOT_FOUND');
+  }
+  if (donation.donation_status !== 'Menunggu') {
+    throw new AppError(
+      `Transaksi ${id} sudah berstatus '${donation.donation_status}' dan tidak dapat dibayar ulang`,
+      422,
+      'UNPROCESSABLE_ENTITY'
+    );
+  }
+
+  try {
+    return await createSnapTransaction({
+      orderId: donation.id,
+      amount: Number(donation.amount),
+      donorName: donation.is_anonymous ? 'Hamba Allah' : donation.donor_name,
+      donorPhone: donation.donor_phone,
+      programId: donation.program_id,
+      programTitle: donation.program_title,
+      channelId: donation.channel_id,
+    });
+  } catch (err) {
+    if (String(err.message || '').toLowerCase().includes('order_id')) {
+      return createSnapTransaction({
+        orderId: `${donation.id}-R${Date.now().toString().slice(-6)}`,
+        amount: Number(donation.amount),
+        donorName: donation.is_anonymous ? 'Hamba Allah' : donation.donor_name,
+        donorPhone: donation.donor_phone,
+        programId: donation.program_id,
+        programTitle: donation.program_title,
+        channelId: donation.channel_id,
+      });
+    }
+    throw err;
+  }
+}
+
+/**
+ * Sinkronisasi status transaksi langsung dari Midtrans Core API v2.
+ */
+export async function syncMidtransTransactionStatus(id) {
+  const donation = await findDonationById(id);
+  if (!donation) {
+    throw new AppError(`Transaksi donasi ${id} tidak ditemukan`, 404, 'NOT_FOUND');
+  }
+
+  const midtransStatus = await getMidtransTransactionStatus(donation.id);
+  const synced = await handleGatewayWebhook(midtransStatus, {
+    skipSignatureCheck: true,
+  });
+
+  return {
+    ...synced,
+    midtransStatus,
+  };
+}
+
+export function fetchPublicMidtransConfig() {
+  return getPublicMidtransConfig();
 }
 
 /**
@@ -462,14 +565,21 @@ export async function simulateSandboxPayment(id, action) {
 }
 
 /**
- * Handler callback server-to-server Payment Gateway (Midtrans Sandbox Webhook) yang idempoten.
+ * Handler callback server-to-server Payment Gateway (Midtrans Webhook) yang idempoten
+ * serta memvalidasi SHA-512 signature_key jika dikirim oleh Midtrans.
  */
-export async function handleGatewayWebhook(payload) {
-  const orderId = String(payload.order_id || '').trim();
+export async function handleGatewayWebhook(payload, options = {}) {
+  if (!options.skipSignatureCheck) {
+    verifyMidtransWebhookSignature(payload);
+  }
+
+  const rawOrderId = String(payload.order_id || '').trim();
+  const normalizedOrderId = rawOrderId.replace(/-R\d+$/, '');
   const txStatus = String(payload.transaction_status || '').trim().toLowerCase();
+  const fraudStatus = String(payload.fraud_status || '').trim().toLowerCase();
   const gatewayRef = payload.gateway_ref ? String(payload.gateway_ref).trim() : null;
 
-  if (!orderId || !txStatus) {
+  if (!rawOrderId || !txStatus) {
     throw new AppError(
       'Payload webhook tidak lengkap: order_id dan transaction_status wajib ada',
       400,
@@ -478,16 +588,25 @@ export async function handleGatewayWebhook(payload) {
   }
 
   const result = await withTransaction(async (conn) => {
-    const donation = await findDonationByOrderOrRefForUpdate(conn, orderId, gatewayRef);
+    let donation = await findDonationByOrderOrRefForUpdate(conn, rawOrderId, gatewayRef);
+    if (!donation && normalizedOrderId !== rawOrderId) {
+      donation = await findDonationByOrderOrRefForUpdate(
+        conn,
+        normalizedOrderId,
+        gatewayRef
+      );
+    }
     if (!donation) {
       throw new AppError(
-        `Transaksi dengan order_id '${orderId}' tidak ditemukan`,
+        `Transaksi dengan order_id '${rawOrderId}' tidak ditemukan`,
         404,
         'NOT_FOUND'
       );
     }
 
-    const isSuccessEvent = ['settlement', 'capture'].includes(txStatus);
+    const isSuccessEvent =
+      txStatus === 'settlement' ||
+      (txStatus === 'capture' && fraudStatus !== 'challenge');
     const isFailEvent = ['expire', 'deny', 'cancel'].includes(txStatus);
 
     if (!isSuccessEvent && !isFailEvent) {

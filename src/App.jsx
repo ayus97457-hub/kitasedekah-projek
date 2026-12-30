@@ -164,6 +164,19 @@ export default function App() {
     }
   }
 
+  const handleDonationSynced = async (updatedDonation) => {
+    if (!updatedDonation?.id) return
+    setDonations((prev) => {
+      const exists = prev.some((d) => d.id === updatedDonation.id)
+      return exists
+        ? prev.map((d) => (d.id === updatedDonation.id ? updatedDonation : d))
+        : [updatedDonation, ...prev]
+    })
+    if (updatedDonation.status === 'Terverifikasi') {
+      await refreshPublicData()
+    }
+  }
+
   // Props umum untuk AdminLayout (toast)
   const layoutProps = {
     toast,
@@ -197,6 +210,7 @@ export default function App() {
               programs={programs}
               donations={donations}
               onAddDonation={handleAddDonation}
+              onDonationSynced={handleDonationSynced}
               onShowToast={showToast}
             />
           }
@@ -218,6 +232,7 @@ export default function App() {
             <PaymentPage
               donations={donations}
               onVerifyDonation={handleVerifyDonation}
+              onDonationSynced={handleDonationSynced}
               onShowToast={showToast}
             />
           }
@@ -317,6 +332,7 @@ export default function App() {
                 setDonations={setDonations}
                 onAddDonation={handleAddDonation}
                 onVerifyDonation={handleVerifyDonation}
+                onDonationSynced={handleDonationSynced}
                 programs={programs}
                 onShowToast={showToast}
               />

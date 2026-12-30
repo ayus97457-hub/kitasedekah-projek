@@ -15,6 +15,11 @@ import {
   setFonnteToken as persistFonnteToken,
   whatsappApi
 } from '../services/api'
+import {
+  getMidtransConfig,
+  isClientKeyCompatibleWithMode,
+  syncMidtransPaymentStatus
+} from '../services/midtrans'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -23,6 +28,7 @@ export default function TransactionsGatewayModule({
   setDonations,
   onAddDonation,
   onVerifyDonation,
+  onDonationSynced,
   programs = [],
   onShowToast
 }) {
@@ -57,6 +63,8 @@ export default function TransactionsGatewayModule({
   const [waLogFilterId, setWaLogFilterId] = useState('')
   const [waValidateState, setWaValidateState] = useState(null)
   const [channels, setChannels] = useState(paymentChannels)
+  const [midtransCfg, setMidtransCfg] = useState(null)
+  const [syncingMidtransId, setSyncingMidtransId] = useState('')
 
   // CRUD state
   const [showManualModal, setShowManualModal] = useState(false)
@@ -198,6 +206,12 @@ export default function TransactionsGatewayModule({
         if (Array.isArray(res.data) && res.data.length > 0) {
           setChannels(res.data)
         }
+      })
+      .catch(() => {})
+
+    getMidtransConfig()
+      .then((cfg) => {
+        if (cfg) setMidtransCfg(cfg)
       })
       .catch(() => {})
 
@@ -348,6 +362,28 @@ export default function TransactionsGatewayModule({
       }
     } finally {
       setWaSending(false)
+    }
+  }
+
+  const handleSyncMidtransAdmin = async (donationId) => {
+    if (!donationId) return
+    setSyncingMidtransId(donationId)
+    try {
+      const updated = await syncMidtransPaymentStatus(donationId)
+      if (updated) {
+        await onDonationSynced?.(updated)
+        onShowToast?.(
+          'Status Midtrans Disinkronkan',
+          `Transaksi ${donationId} saat ini berstatus ${updated.status} (${updated.gatewayStatus}).`
+        )
+      }
+    } catch (error) {
+      onShowToast?.(
+        'Cek Status Midtrans',
+        error.message || `Transaksi ${donationId} belum dibayar atau tidak ditemukan di Midtrans.`
+      )
+    } finally {
+      setSyncingMidtransId('')
     }
   }
 
@@ -864,6 +900,17 @@ export default function TransactionsGatewayModule({
 
                     <button
                       type="button"
+                      onClick={() => handleSyncMidtransAdmin(d.id)}
+                      disabled={syncingMidtransId === d.id}
+                      className="flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800 hover:bg-sky-100 transition disabled:opacity-50"
+                      title="Sinkronkan status langsung dari Midtrans Core API v2"
+                    >
+                      <RefreshCw size={14} className={syncingMidtransId === d.id ? 'animate-spin' : ''} />
+                      <span>{syncingMidtransId === d.id ? 'Cek...' : 'Cek Midtrans'}</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setSelectedProof(d)}
                       className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                     >
@@ -939,10 +986,28 @@ export default function TransactionsGatewayModule({
             </div>
           </div>
 
-          {/* Connected Gateway Channels */}
+          {/* Connected Gateway Channels & Midtrans Config */}
           <div>
-            <h3 className="text-sm font-extrabold text-ink">Saluran Pembayaran Gateway Terhubung</h3>
-            <p className="text-xs text-muted">Konfigurasi saluran pembayaran yang aktif pada sistem Kitasedekah.id:</p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold text-ink">Saluran Pembayaran Gateway Terhubung</h3>
+                <p className="text-xs text-muted">Konfigurasi saluran pembayaran yang aktif pada sistem Kitasedekah.id:</p>
+              </div>
+              <div className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-1.5 text-[11px]">
+                <ShieldCheck size={14} className="text-sky-600" />
+                <span className="font-bold text-sky-900">
+                  Midtrans {midtransCfg?.mode === 'production' ? 'Production' : 'Sandbox'}
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="font-semibold text-sky-700">
+                  {midtransCfg?.configured
+                    ? isClientKeyCompatibleWithMode(midtransCfg.clientKey, midtransCfg.mode)
+                      ? 'Snap.js Popup Siap'
+                      : 'Hosted Redirect Siap'
+                    : 'Mode Konfigurasi Lokal'}
+                </span>
+              </div>
+            </div>
 
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {channels.map((ch) => (

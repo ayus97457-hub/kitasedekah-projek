@@ -1,12 +1,11 @@
-import React, { useState, useMemo, useEffect } from 'react'
+import React, { useState, useMemo } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import {
-  Heart, ArrowLeft, ArrowRight, ShieldCheck, CheckCircle2,
-  Lock, User, Mail, Phone, MessageSquare, Sparkles, QrCode,
-  CreditCard, Landmark, AlertCircle
+  Heart, ArrowLeft, ArrowRight, ShieldCheck,
+  Lock, User, Phone, MessageSquare
 } from 'lucide-react'
-import { rupiah, paymentChannels as seedPaymentChannels } from '../../data'
-import { publicApi } from '../../services/api'
+import { rupiah } from '../../data'
+import { payWithMidtransSnap } from '../../services/midtrans'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -16,6 +15,7 @@ export default function DonationPage({
   programs,
   donations,
   onAddDonation,
+  onDonationSynced,
   onShowToast
 }) {
   const navigate = useNavigate()
@@ -43,21 +43,8 @@ export default function DonationPage({
   const [donorName, setDonorName] = useState('')
   const [contact, setContact] = useState('') // WhatsApp or Email
   const [notes, setNotes] = useState('')
-  const [channels, setChannels] = useState(seedPaymentChannels)
-  const [selectedChannel, setSelectedChannel] = useState('qris')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [errors, setErrors] = useState({})
-
-  useEffect(() => {
-    let cancelled = false
-    publicApi.paymentChannels()
-      .then((res) => {
-        if (!cancelled && Array.isArray(res.data) && res.data.length > 0) {
-          setChannels(res.data)
-        }
-      })
-      .catch(() => {})
-    return () => { cancelled = true }
-  }, [])
 
   const handleSelectQuick = (val) => {
     setAmount(val)
@@ -94,7 +81,6 @@ export default function DonationPage({
       return
     }
 
-    const channelObj = channels.find((c) => c.id === selectedChannel) || channels[0]
     const finalDonor = isAnonymous ? 'Hamba Allah' : donorName.trim()
 
     const payload = {
@@ -106,15 +92,55 @@ export default function DonationPage({
       program: selectedProgram ? selectedProgram.title : 'Sedekah Umum',
       programId: selectedProgram ? selectedProgram.id : null,
       amount: Number(amount),
-      method: channelObj.name,
-      channel: selectedChannel,
+      method: 'Midtrans Snap',
+      channel: null,
       notes: notes.trim()
     }
 
-    const created = await onAddDonation(payload)
-    if (created?.id) {
-      onShowToast('Transaksi Dibuat', `Menunggu pembayaran untuk transaksi ${created.id}.`)
-      navigate(`/bayar/${created.id}`)
+    setIsSubmitting(true)
+    try {
+      const created = await onAddDonation(payload)
+      if (!created?.id) return
+
+      try {
+        const outcome = await payWithMidtransSnap({
+          donationId: created.id,
+          snapToken: created.midtrans?.token || null,
+          redirectUrl: created.midtrans?.redirectUrl || null,
+          clientKey: created.midtrans?.clientKey || null,
+          mode: created.midtrans?.mode || null,
+          onSuccess: async (_result, synced) => {
+            if (synced) await onDonationSynced?.(synced)
+            onShowToast('Pembayaran Terkonfirmasi', 'Alhamdulillah! Pembayaran sedekah Anda telah terverifikasi.')
+            navigate(`/nota/${created.id}`)
+          },
+          onPending: () => {
+            onShowToast('Menunggu Pembayaran', 'Silakan selesaikan pembayaran sesuai instruksi Midtrans.')
+            navigate(`/bayar/${created.id}`, { state: { skipAutoSnap: true } })
+          },
+          onError: () => {
+            onShowToast('Pembayaran Gagal', 'Terjadi kendala pada pembayaran Midtrans. Silakan coba ulang.')
+            navigate(`/bayar/${created.id}`, { state: { skipAutoSnap: true } })
+          },
+          onClose: () => {
+            onShowToast('Pembayaran Tertunda', 'Anda menutup modal Midtrans Snap. Klik Buka Pembayaran Midtrans Snap jika ingin melanjutkan.')
+            navigate(`/bayar/${created.id}`, { state: { skipAutoSnap: true } })
+          },
+        })
+
+        if (outcome.channel === 'redirect') {
+          onShowToast('Midtrans Snap Dibuka', 'Pilih metode pembayaran pada halaman Midtrans, lalu klik Cek Status Midtrans.')
+          navigate(`/bayar/${created.id}`, { state: { skipAutoSnap: true } })
+        }
+      } catch (snapErr) {
+        onShowToast(
+          'Midtrans Snap Belum Siap',
+          created.midtransError || snapErr.message || 'Melanjutkan ke halaman pembayaran.'
+        )
+        navigate(`/bayar/${created.id}`, { state: { skipAutoSnap: true } })
+      }
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -359,61 +385,6 @@ export default function DonationPage({
                 </div>
               </div>
             </div>
-
-            {/* Step 4: Pilihan Metode Pembayaran */}
-            <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-soft">
-              <div className="mb-4 flex items-center gap-2.5">
-                <div className="grid h-7 w-7 place-items-center rounded-xl bg-forest text-xs font-black text-white">
-                  4
-                </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-ink">Metode Pembayaran (Payment Gateway)</h2>
-                  <p className="text-[11px] text-muted">Pilih saluran transfer resmi real-time</p>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                {channels.map((ch) => {
-                  const isChecked = selectedChannel === ch.id
-                  return (
-                    <label
-                      key={ch.id}
-                      className={`flex cursor-pointer items-center justify-between rounded-2xl border p-3.5 transition ${isChecked
-                          ? 'border-forest bg-emerald-50/40 shadow-xs'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                        }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="radio"
-                          name="channel"
-                          checked={isChecked}
-                          onChange={() => setSelectedChannel(ch.id)}
-                          className="h-4 w-4 accent-emerald-600"
-                        />
-                        <div className="grid h-9 w-9 place-items-center rounded-xl bg-slate-100 text-slate-700">
-                          {ch.icon === 'QrCode' ? (
-                            <QrCode size={18} />
-                          ) : ch.icon === 'Landmark' ? (
-                            <Landmark size={18} />
-                          ) : (
-                            <CreditCard size={18} />
-                          )}
-                        </div>
-                        <div>
-                          <p className="text-xs font-extrabold text-ink">{ch.name}</p>
-                          <p className="text-[10px] text-muted">{ch.type} · Verifikasi Otomatis</p>
-                        </div>
-                      </div>
-
-                      <span className="text-[10px] font-bold text-forest bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                        Bebas Biaya
-                      </span>
-                    </label>
-                  )
-                })}
-              </div>
-            </div>
           </div>
 
           {/* Right Column: Order Summary & Action (1 col) */}
@@ -438,6 +409,12 @@ export default function DonationPage({
                   </p>
                 </div>
 
+                <div>
+                  <span className="text-muted text-[11px]">Metode Pembayaran:</span>
+                  <p className="font-bold text-forest">Dipilih di Midtrans Snap</p>
+                  <p className="text-[10px] text-muted">QRIS, Transfer VA Bank, GoPay &amp; E-Wallet</p>
+                </div>
+
                 <div className="border-t border-slate-100 pt-3 space-y-2">
                   <div className="flex justify-between">
                     <span className="text-muted">Nominal Sedekah:</span>
@@ -456,15 +433,16 @@ export default function DonationPage({
 
               <button
                 type="submit"
-                className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-forest py-3.5 text-xs font-extrabold text-white shadow-xl shadow-emerald-900/20 transition hover:bg-forest/90 hover:scale-[1.01]"
+                disabled={isSubmitting}
+                className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-forest py-3.5 text-xs font-extrabold text-white shadow-xl shadow-emerald-900/20 transition hover:bg-forest/90 hover:scale-[1.01] disabled:opacity-60"
               >
-                <span>Lanjut ke Pembayaran</span>
+                <span>{isSubmitting ? 'Menyiapkan Midtrans Snap...' : 'Lanjut ke Pembayaran'}</span>
                 <ArrowRight size={16} />
               </button>
 
               <div className="mt-4 flex items-center justify-center gap-1.5 text-[10px] text-muted">
                 <Lock size={12} className="text-emerald-600" />
-                <span>Simulasi Payment Gateway Terenkripsi</span>
+                <span>Pembayaran via Midtrans Snap Terenkripsi</span>
               </div>
             </div>
           </div>

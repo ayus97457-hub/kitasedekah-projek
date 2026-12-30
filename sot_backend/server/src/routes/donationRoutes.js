@@ -3,9 +3,12 @@ import {
   fetchDonationInvoice,
   getDonationById,
   getDonations,
+  getMidtransConfig,
+  getMidtransStatusSync,
   patchVerifyDonation,
   postGatewayWebhook,
   postManualDonation,
+  postMidtransSnapToken,
   postPublicDonation,
   postSimulatePayment,
   putDonation,
@@ -18,6 +21,7 @@ import { requireBodyFields } from '../middleware/validateMiddleware.js';
 const donationRouter = Router();
 
 // Endpoint Publik (Guest / Donatur Tanpa Login)
+donationRouter.get('/midtrans-config', getMidtransConfig);
 donationRouter.get('/track', trackDonations);
 donationRouter.post(
   '/',
@@ -30,6 +34,8 @@ donationRouter.post(
   postGatewayWebhook
 );
 donationRouter.get('/:id/invoice', fetchDonationInvoice);
+donationRouter.post('/:id/snap-token', postMidtransSnapToken);
+donationRouter.get('/:id/midtrans-status', getMidtransStatusSync);
 donationRouter.post(
   '/:id/simulate-payment',
   requireBodyFields(['action']),

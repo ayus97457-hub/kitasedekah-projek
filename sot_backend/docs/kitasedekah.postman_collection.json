@@ -504,7 +504,15 @@
       "name": "07. Donations, Gateway Webhook & WhatsApp",
       "item": [
         {
-          "name": "Create Public Donation (Guest)",
+          "name": "Get Midtrans Public Config",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/donations/midtrans-config", "host": ["{{baseUrl}}"], "path": ["donations", "midtrans-config"] }
+          }
+        },
+        {
+          "name": "Create Public Donation (Guest + Midtrans Snap)",
           "event": [
             {
               "listen": "test",
@@ -548,6 +556,22 @@
             "method": "GET",
             "header": [],
             "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}/invoice", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}", "invoice"] }
+          }
+        },
+        {
+          "name": "Create/Refresh Midtrans Snap Token",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}/snap-token", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}", "snap-token"] }
+          }
+        },
+        {
+          "name": "Sync Midtrans Transaction Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/donations/{{lastDonationId}}/midtrans-status", "host": ["{{baseUrl}}"], "path": ["donations", "{{lastDonationId}}", "midtrans-status"] }
           }
         },
         {

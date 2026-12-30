@@ -56,4 +56,23 @@ export const env = {
     deviceUrl: (process.env.FONNTE_DEVICE_URL || 'https://api.fonnte.com/device').trim(),
     countryCode: (process.env.FONNTE_COUNTRY_CODE || '62').trim(),
   },
+  midtrans: {
+    isProduction:
+      String(process.env.MIDTRANS_IS_PRODUCTION || 'false').toLowerCase() === 'true',
+    serverKey: (process.env.MIDTRANS_SERVER_KEY || '').trim(),
+    clientKey: (process.env.MIDTRANS_CLIENT_KEY || '').trim(),
+    secretKey: (process.env.MIDTRANS_SECRET_KEY || '').trim(),
+    snapUrl: (
+      process.env.MIDTRANS_SNAP_URL ||
+      (String(process.env.MIDTRANS_IS_PRODUCTION || 'false').toLowerCase() === 'true'
+        ? 'https://app.midtrans.com/snap/v1/transactions'
+        : 'https://app.sandbox.midtrans.com/snap/v1/transactions')
+    ).trim(),
+    apiUrl: (
+      process.env.MIDTRANS_API_URL ||
+      (String(process.env.MIDTRANS_IS_PRODUCTION || 'false').toLowerCase() === 'true'
+        ? 'https://api.midtrans.com/v2'
+        : 'https://api.sandbox.midtrans.com/v2')
+    ).trim(),
+  },
 };

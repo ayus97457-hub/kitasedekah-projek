@@ -1,13 +1,16 @@
 import {
   createManualDonation,
+  createMidtransSnapForDonation,
   createPublicDonation,
   deleteDonation,
+  fetchPublicMidtransConfig,
   getDonationDetail,
   getDonationInvoice,
   handleGatewayWebhook,
   listDonations,
   listWebhookLogs,
   simulateSandboxPayment,
+  syncMidtransTransactionStatus,
   trackPublicDonations,
   updateDonation,
   verifyDonationByAdmin,
@@ -189,4 +192,39 @@ export async function getWebhookLogs(req, res, next) {
   } catch (error) {
     return next(error);
   }
+}
+
+export async function postMidtransSnapToken(req, res, next) {
+  try {
+    const snapData = await createMidtransSnapForDonation(req.params.id);
+    return sendSuccess(res, {
+      statusCode: 201,
+      message: 'Token Midtrans Snap berhasil dibuat',
+      data: snapData,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function getMidtransStatusSync(req, res, next) {
+  try {
+    const result = await syncMidtransTransactionStatus(req.params.id);
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Status transaksi berhasil disinkronkan dari Midtrans',
+      data: result,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export function getMidtransConfig(req, res) {
+  const data = fetchPublicMidtransConfig();
+  return sendSuccess(res, {
+    statusCode: 200,
+    message: 'Konfigurasi publik Midtrans berhasil diambil',
+    data,
+  });
 }

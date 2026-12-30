@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import {
   Clock, CheckCircle2, XCircle, ArrowLeft, Copy, Check,
   QrCode, Landmark, CreditCard, ShieldCheck, Zap, AlertCircle,
@@ -7,39 +7,67 @@ import {
 } from 'lucide-react'
 import { rupiah } from '../../data'
 import { donationApi } from '../../services/api'
+import {
+  getMidtransConfig,
+  isClientKeyCompatibleWithMode,
+  payWithMidtransSnap,
+  syncMidtransPaymentStatus,
+} from '../../services/midtrans'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
 export default function PaymentPage({
   donations,
   onVerifyDonation,
+  onDonationSynced,
   onShowToast
 }) {
   const { trxId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const skipAutoSnap = Boolean(location.state?.skipAutoSnap)
 
   const [copiedVa, setCopiedVa] = useState(false)
   const [copiedAmount, setCopiedAmount] = useState(false)
   const [timeLeft, setTimeLeft] = useState(899) // 15 mins for QRIS/VA
   const [openGuide, setOpenGuide] = useState('mbanking')
   const [isProcessing, setIsProcessing] = useState(false)
+  const [isOpeningSnap, setIsOpeningSnap] = useState(false)
+  const [isSyncingMidtrans, setIsSyncingMidtrans] = useState(false)
   const [fetchedDonation, setFetchedDonation] = useState(null)
+  const [midtransConfig, setMidtransConfig] = useState(null)
+  const [initialLoadDone, setInitialLoadDone] = useState(false)
+  const autoSnapTriggeredRef = useRef('')
 
   useEffect(() => {
     let cancelled = false
-    donationApi.invoice(trxId)
-      .then((res) => {
-        if (!cancelled && res.data) {
-          setFetchedDonation(res.data)
-        }
-      })
-      .catch(() => {})
+    setInitialLoadDone(false)
+    Promise.allSettled([
+      donationApi.invoice(trxId),
+      getMidtransConfig(),
+    ]).then(([invRes, cfgRes]) => {
+      if (cancelled) return
+      if (invRes.status === 'fulfilled' && invRes.value?.data) {
+        setFetchedDonation(invRes.value.data)
+      }
+      if (cfgRes.status === 'fulfilled' && cfgRes.value) {
+        setMidtransConfig(cfgRes.value)
+      }
+      setInitialLoadDone(true)
+    })
     return () => { cancelled = true }
   }, [trxId])
 
-  // Find transaction from API or shared state
+  // Find transaction from API and shared state, preserving midtrans token/redirectUrl from creation
   const donation = useMemo(() => {
-    return fetchedDonation || donations.find((d) => d.id === trxId) || null
+    const fromState = donations.find((d) => d.id === trxId) || null
+    if (!fetchedDonation) return fromState
+    if (!fromState) return fetchedDonation
+    return {
+      ...fromState,
+      ...fetchedDonation,
+      midtrans: fetchedDonation.midtrans || fromState.midtrans || null,
+    }
   }, [fetchedDonation, donations, trxId])
 
   // Timer countdown simulation
@@ -60,10 +88,11 @@ export default function PaymentPage({
   // Simulated VA Number based on ID
   const vaNumber = useMemo(() => {
     if (!donation) return '880812345678'
-    const cleanId = donation.id.replace(/\D/g, '') || '9901'
-    if (donation.method.includes('BCA')) return `8277 08${cleanId} 9921`
-    if (donation.method.includes('Mandiri')) return `8950 80${cleanId} 4410`
-    if (donation.method.includes('BRI')) return `1288 00${cleanId} 7732`
+    const cleanId = (donation.id || '').replace(/\D/g, '') || '9901'
+    const methodName = donation.method || ''
+    if (methodName.includes('BCA')) return `8277 08${cleanId} 9921`
+    if (methodName.includes('Mandiri')) return `8950 80${cleanId} 4410`
+    if (methodName.includes('BRI')) return `1288 00${cleanId} 7732`
     return `8808 12${cleanId} 5541`
   }, [donation])
 
@@ -109,6 +138,81 @@ export default function PaymentPage({
     }
   }
 
+  const handleOpenMidtransSnap = useCallback(async ({ isAuto = false } = {}) => {
+    if (!donation) return
+    setIsOpeningSnap(true)
+    try {
+      const outcome = await payWithMidtransSnap({
+        donationId: donation.id,
+        snapToken: donation.midtrans?.token || null,
+        redirectUrl: donation.midtrans?.redirectUrl || null,
+        clientKey: donation.midtrans?.clientKey || null,
+        mode: donation.midtrans?.mode || null,
+        onSuccess: async (_result, synced) => {
+          if (synced) {
+            setFetchedDonation(synced)
+            await onDonationSynced?.(synced)
+          }
+          onShowToast('Pembayaran Terkonfirmasi', 'Alhamdulillah! Pembayaran Midtrans berhasil terverifikasi.')
+          navigate(`/nota/${donation.id}`)
+        },
+        onPending: () => {
+          onShowToast('Menunggu Pembayaran', 'Instruksi pembayaran Midtrans aktif. Selesaikan lalu klik Cek Status Midtrans.')
+        },
+        onError: () => {
+          onShowToast('Pembayaran Gagal', 'Terjadi kendala pada proses pembayaran Midtrans.')
+        },
+        onClose: () => {
+          onShowToast('Popup Ditutup', 'Jika Anda sudah membayar, silakan klik "Cek Status Midtrans" atau buka ulang Snap.')
+        }
+      })
+
+      if (outcome.channel === 'redirect') {
+        if (outcome.popupBlocked) {
+          onShowToast('Klik Bayar via Midtrans Snap', 'Browser menahan tab baru otomatis. Klik tombol "Bayar via Midtrans Snap" untuk melanjutkan.')
+        } else {
+          onShowToast('Midtrans Snap Dibuka', 'Silakan selesaikan pembayaran pada halaman Midtrans Sandbox, lalu klik Cek Status Midtrans.')
+        }
+      }
+    } catch (error) {
+      if (!isAuto) {
+        onShowToast('Gagal Membuka Midtrans', error.message || 'Gagal membuat sesi Midtrans Snap.')
+      }
+    } finally {
+      setIsOpeningSnap(false)
+    }
+  }, [donation, navigate, onDonationSynced, onShowToast])
+
+  // Langsung munculkan modal Midtrans Snap saat halaman payment dibuka untuk transaksi Menunggu
+  useEffect(() => {
+    if (skipAutoSnap || !initialLoadDone || !donation || donation.status !== 'Menunggu') return
+    if (autoSnapTriggeredRef.current === donation.id) return
+    autoSnapTriggeredRef.current = donation.id
+    handleOpenMidtransSnap({ isAuto: true })
+  }, [skipAutoSnap, initialLoadDone, donation, handleOpenMidtransSnap])
+
+  const handleSyncMidtransStatus = async () => {
+    if (!donation) return
+    setIsSyncingMidtrans(true)
+    try {
+      const updated = await syncMidtransPaymentStatus(donation.id)
+      if (updated) {
+        setFetchedDonation(updated)
+        await onDonationSynced?.(updated)
+        if (updated.status === 'Terverifikasi') {
+          onShowToast('Pembayaran Terkonfirmasi', 'Status Midtrans berhasil disinkronkan (Settlement).')
+          navigate(`/nota/${donation.id}`)
+          return
+        }
+        onShowToast('Status Midtrans', `Status saat ini: ${updated.status} (${updated.gatewayStatus}).`)
+      }
+    } catch (error) {
+      onShowToast('Cek Status Midtrans', error.message || 'Transaksi belum diselesaikan di Midtrans.')
+    } finally {
+      setIsSyncingMidtrans(false)
+    }
+  }
+
   if (!donation) {
     return (
       <div className="min-h-screen bg-[#f7faf7] flex items-center justify-center p-4 text-center">
@@ -134,8 +238,11 @@ export default function PaymentPage({
 
   const isVerified = donation.status === 'Terverifikasi'
   const isRejected = donation.status === 'Ditolak'
-  const isQris = donation.channel === 'qris' || donation.method.includes('QRIS')
-  const isVa = donation.channel.includes('va') || donation.method.includes('Virtual Account')
+  const channelCode = donation.channel || ''
+  const methodLabel = donation.method || 'Midtrans Snap'
+  const isMidtransOnly = !channelCode && methodLabel.toLowerCase().includes('midtrans')
+  const isQris = !isMidtransOnly && (channelCode === 'qris' || methodLabel.includes('QRIS'))
+  const isVa = !isMidtransOnly && (channelCode.includes('va') || methodLabel.includes('Virtual Account'))
 
   return (
     <div className="min-h-screen bg-[#f7faf7] text-ink antialiased">
@@ -229,7 +336,7 @@ export default function PaymentPage({
             </div>
             <div className="flex justify-between">
               <span className="text-muted">Metode Pembayaran:</span>
-              <span className="font-bold text-forest">{donation.method}</span>
+              <span className="font-bold text-forest">{methodLabel === 'Midtrans Snap' ? 'Dipilih di Midtrans Snap' : methodLabel}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted">ID Referensi Gateway:</span>
@@ -237,7 +344,49 @@ export default function PaymentPage({
             </div>
           </div>
 
-          {/* Conditional Instructions by Payment Method */}
+          {/* MIDTRANS SNAP LIVE SANDBOX CHECKOUT (PRIMARY) */}
+          {!isVerified && !isRejected && (
+            <div className="mb-6 rounded-2xl border border-sky-200 bg-sky-50/50 p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sky-900">
+                  <ShieldCheck size={16} className="text-sky-600" />
+                  <span className="text-xs font-black uppercase tracking-wider">
+                    Midtrans Snap Payment Gateway
+                  </span>
+                </div>
+                <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
+                  {midtransConfig?.mode === 'production' ? 'Production Live' : 'Sandbox Live API'}
+                  {midtransConfig && isClientKeyCompatibleWithMode(midtransConfig.clientKey, midtransConfig.mode)
+                    ? ' · Snap Popup'
+                    : ' · Redirect Checkout'}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                Pilih metode pembayaran (QRIS, Virtual Account Bank, GoPay/ShopeePay) langsung di dalam modal Midtrans Snap, kemudian klik Cek Status Midtrans bila belum otomatis teralihkan.
+              </p>
+              <div className="mt-4 flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  disabled={isOpeningSnap}
+                  onClick={() => handleOpenMidtransSnap({ isAuto: false })}
+                  className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-sky-600 py-3 text-xs font-black text-white shadow-sm hover:bg-sky-700 transition disabled:opacity-50"
+                >
+                  <ExternalLink size={15} />
+                  <span>{isOpeningSnap ? 'Membuka Modal Snap Midtrans...' : 'Buka Pembayaran Midtrans Snap'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSyncingMidtrans}
+                  onClick={handleSyncMidtransStatus}
+                  className="rounded-xl border border-sky-300 bg-white px-4 py-3 text-xs font-bold text-sky-800 hover:bg-sky-50 transition disabled:opacity-50"
+                >
+                  {isSyncingMidtrans ? 'Mengecek...' : 'Cek Status Midtrans'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Conditional Status / Fallback Details */}
           {isVerified ? (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 text-center">
               <div className="mx-auto mb-2 grid h-12 w-12 place-items-center rounded-2xl bg-forest text-white shadow-md">
@@ -276,6 +425,8 @@ export default function PaymentPage({
                 </Link>
               </div>
             </div>
+          ) : isMidtransOnly ? (
+            null
           ) : isQris ? (
             /* QRIS VIEW */
             <div className="space-y-4">
