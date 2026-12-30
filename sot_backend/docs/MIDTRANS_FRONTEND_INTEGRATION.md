@@ -8,8 +8,8 @@ Modul **`src/services/midtrans.js`** menyediakan helper siap pakai agar frontend
 
 | Method & Path | Auth | Kegunaan |
 | :--- | :---: | :--- |
-| `GET /api/v1/donations/midtrans-config` | Publik | Mengambil `{ configured, mode, clientKey, snapScriptUrl }`. |
-| `POST /api/v1/donations` | Publik | Membuat transaksi baru sekaligus menghasilkan `data.midtrans = { token, redirectUrl, mode, clientKey }`. |
+| `GET /api/v1/donations/midtrans-config` | Publik | Mengambil `{ configured, readyForPopup, mode, clientKey, snapScriptUrl }`. |
+| `POST /api/v1/donations` | Publik | Membuat transaksi baru (`channel: null` untuk seluruh metode Midtrans Snap, atau ID channel spesifik) sekaligus menghasilkan `data.midtrans = { token, redirectUrl, mode, clientKey }`. |
 | `POST /api/v1/donations/:id/snap-token` | Publik | Membuat atau menyegarkan Snap `token` & `redirectUrl` untuk transaksi berstatus `Menunggu`. |
 | `GET /api/v1/donations/:id/midtrans-status` | Publik | Mengambil status langsung dari Midtrans Core API v2 dan menyinkronkan database secara atomik. |
 
@@ -29,7 +29,7 @@ import {
 ### A. `payWithMidtransSnap(options)` (Direkomendasikan)
 Menangani dua mode secara otomatis:
 1. Jika `clientKey` cocok dengan mode (`SB-Mid-client-...` untuk Sandbox atau `Mid-client-...` untuk Production), modul memuat `snap.js` secara dinamis lalu membuka popup `window.snap.pay(token, ...)`.
-2. Jika `clientKey` belum sesuai mode atau popup diblokir browser, otomatis membuka halaman resmi `redirectUrl` Midtrans Snap di tab baru.
+2. Jika `clientKey` kosong/belum disetel untuk Sandbox atau popup diblokir browser, otomatis membuka halaman resmi `redirectUrl` Midtrans Snap di tab baru.
 
 ```js
 await payWithMidtransSnap({
@@ -62,3 +62,15 @@ VITE_MIDTRANS_IS_PRODUCTION=false
 VITE_MIDTRANS_CLIENT_KEY=SB-Mid-client-xxxxxxxxxx
 VITE_MIDTRANS_SNAP_JS_URL=https://app.sandbox.midtrans.com/snap/snap.js
 ```
+
+---
+
+## 4. Catatan Pengujian Lokal & Alur Browser yang Sudah Terverifikasi
+
+1. **Validasi Konsistensi Key (`MIDTRANS_IS_PRODUCTION=false`):**
+   - `GET /api/v1/donations/midtrans-config` memvalidasi kesesuaian prefix key Sandbox (`SB-Mid-server-`, `SB-Mid-client-`) dengan URL `sandbox.midtrans.com`, dan menolak konfigurasi campuran Sandbox/Production dengan kode `MIDTRANS_CONFIG_MISMATCH`.
+   - Saat `MIDTRANS_CLIENT_KEY` dikosongkan (`readyForPopup: false`), frontend tetap dapat memproses pembayaran Sandbox melalui `redirectUrl` Midtrans Snap hosted checkout. Jika `MIDTRANS_CLIENT_KEY` Sandbox diisi (`SB-Mid-client-...`), `readyForPopup` menjadi `true` dan popup `snap.js` aktif.
+2. **Alur Donasi Browser (`/donasi` -> `/bayar/:trxId` -> `/nota/:trxId`):**
+   - Form `/donasi` mengirim `POST /api/v1/donations` (`method: 'Midtrans Snap'`, `channel: null`) -> backend mencatat transaksi `Menunggu` di `kitasedekah_db` dan membuat sesi Midtrans Snap (`token` + `redirectUrl`).
+   - Halaman `/bayar/:trxId` menampilkan tombol **Buka Pembayaran Midtrans Snap**, **Cek Status Midtrans**, serta **Payment Gateway Sandbox Simulator** (`Simulasikan Pembayaran Berhasil` / `Batalkan Transaksi`) untuk pengujian cepat tanpa callback eksternal.
+   - Setelah settlement (via **Cek Status Midtrans**, webhook `/api/v1/donations/webhook`, atau simulator), status berubah atomik menjadi `Terverifikasi`, saldo program bertambah, dan pengguna diarahkan ke `/nota/:trxId`.
