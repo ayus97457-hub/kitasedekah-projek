@@ -7,44 +7,115 @@ const __dirname = path.dirname(__filename);
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
-const REQUIRED_ENV_VARS = ['DB_HOST', 'DB_USER', 'DB_NAME', 'JWT_SECRET'];
+function parseMysqlUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const url = new URL(rawUrl);
+    if (!url.protocol.startsWith('mysql')) return null;
+    return {
+      host: url.hostname,
+      port: url.port ? Number(url.port) : 3306,
+      user: decodeURIComponent(url.username || ''),
+      password: decodeURIComponent(url.password || ''),
+      database: url.pathname.replace(/^\//, ''),
+    };
+  } catch {
+    return null;
+  }
+}
 
-const missingVars = REQUIRED_ENV_VARS.filter((key) => {
-  const value = process.env[key];
-  return typeof value !== 'string' || value.trim() === '';
-});
+const urlDb = parseMysqlUrl(process.env.MYSQL_URL || process.env.DATABASE_URL);
 
-if (missingVars.length > 0) {
+const resolvedDbHost = (
+  process.env.DB_HOST ||
+  process.env.MYSQLHOST ||
+  process.env.MYSQL_HOST ||
+  urlDb?.host ||
+  ''
+).trim();
+
+const resolvedDbPortRaw =
+  process.env.DB_PORT ||
+  process.env.MYSQLPORT ||
+  process.env.MYSQL_PORT ||
+  urlDb?.port ||
+  3306;
+
+const resolvedDbUser = (
+  process.env.DB_USER ||
+  process.env.MYSQLUSER ||
+  process.env.MYSQL_USER ||
+  urlDb?.user ||
+  ''
+).trim();
+
+const resolvedDbPassword =
+  process.env.DB_PASSWORD ??
+  process.env.MYSQLPASSWORD ??
+  process.env.MYSQL_PASSWORD ??
+  urlDb?.password ??
+  '';
+
+const resolvedDbName = (
+  process.env.DB_NAME ||
+  process.env.MYSQLDATABASE ||
+  process.env.MYSQL_DATABASE ||
+  urlDb?.database ||
+  ''
+).trim();
+
+const missingFields = [];
+if (!resolvedDbHost) missingFields.push('DB_HOST / MYSQLHOST');
+if (!resolvedDbUser) missingFields.push('DB_USER / MYSQLUSER');
+if (!resolvedDbName) missingFields.push('DB_NAME / MYSQLDATABASE');
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim() === '') {
+  missingFields.push('JWT_SECRET');
+}
+
+if (missingFields.length > 0) {
   throw new Error(
-    `Konfigurasi environment belum lengkap. Variabel wajib yang kosong/tidak ditemukan: ${missingVars.join(', ')}`
+    `Konfigurasi environment belum lengkap. Variabel wajib yang kosong/tidak ditemukan: ${missingFields.join(', ')}`
   );
 }
 
 const parsedPort = Number(process.env.PORT || 5000);
-const parsedDbPort = Number(process.env.DB_PORT || 3306);
+const parsedDbPort = Number(resolvedDbPortRaw);
 
 if (Number.isNaN(parsedPort) || parsedPort <= 0) {
   throw new Error('PORT pada environment harus berupa angka port yang valid.');
 }
 
 if (Number.isNaN(parsedDbPort) || parsedDbPort <= 0) {
-  throw new Error('DB_PORT pada environment harus berupa angka port yang valid.');
+  throw new Error('DB_PORT / MYSQLPORT pada environment harus berupa angka port yang valid.');
+}
+
+const rawCorsOrigins = (
+  process.env.CORS_ORIGIN ||
+  'http://localhost:5173,https://*.vercel.app'
+)
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+if (
+  !rawCorsOrigins.includes('*') &&
+  !rawCorsOrigins.some((origin) => origin.includes('vercel.app'))
+) {
+  rawCorsOrigins.push('https://*.vercel.app');
 }
 
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction: (process.env.NODE_ENV || 'development') === 'production',
+  host: (process.env.HOST || '0.0.0.0').trim(),
   port: parsedPort,
-  corsOrigins: (process.env.CORS_ORIGIN || 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  corsOrigins: rawCorsOrigins,
   db: {
-    host: process.env.DB_HOST.trim(),
+    host: resolvedDbHost,
     port: parsedDbPort,
-    user: process.env.DB_USER.trim(),
-    password: process.env.DB_PASSWORD ?? '',
-    database: process.env.DB_NAME.trim(),
+    user: resolvedDbUser,
+    password: resolvedDbPassword,
+    database: resolvedDbName,
   },
   jwt: {
     secret: process.env.JWT_SECRET,

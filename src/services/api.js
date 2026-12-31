@@ -1,5 +1,12 @@
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
+  import.meta.env.VITE_API_BASE_URL ||
+  (isLocalHost
+    ? 'http://localhost:5000/api/v1'
+    : 'https://kitasedekah-projek-production.up.railway.app/api/v1');
 const FONNTE_BASE_URL =
   import.meta.env.VITE_FONNTE_BASE_URL || 'https://api.fonnte.com';
 

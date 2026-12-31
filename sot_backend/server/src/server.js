@@ -1,6 +1,7 @@
 import app from './app.js';
 import { closeDatabasePool, testDatabaseConnection } from './config/db.js';
 import { env } from './config/env.js';
+import { initializeDatabaseIfEmpty } from './config/initDatabase.js';
 
 let server;
 let isShuttingDown = false;
@@ -11,15 +12,16 @@ async function startServer() {
     console.log(
       `[DB] Terhubung ke MySQL (${env.db.host}:${env.db.port}/${env.db.database})`
     );
+    await initializeDatabaseIfEmpty();
   } catch (error) {
     console.warn(
       `[DB] Peringatan awal koneksi MySQL gagal: ${error.message}`
     );
   }
 
-  server = app.listen(env.port, () => {
+  server = app.listen(env.port, env.host, () => {
     console.log(
-      `[Server] Kitasedekah.id Backend berjalan di http://localhost:${env.port} (${env.nodeEnv})`
+      `[Server] Kitasedekah.id Backend berjalan di http://${env.host}:${env.port} (${env.nodeEnv})`
     );
   });
 }
