@@ -94,12 +94,12 @@ const rawCorsOrigins = (
   'http://localhost:5173,https://*.vercel.app'
 )
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 if (
   !rawCorsOrigins.includes('*') &&
-  !rawCorsOrigins.some((origin) => origin.includes('vercel.app'))
+  !rawCorsOrigins.includes('https://*.vercel.app')
 ) {
   rawCorsOrigins.push('https://*.vercel.app');
 }
