@@ -1,10 +1,13 @@
-import React, { useMemo } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, ArrowUpRight, ArrowDownRight, Users,
   HeartHandshake, Landmark, WalletCards, CheckCircle2,
-  Clock3, AlertCircle, Zap, ChevronRight, BarChart3, PieChart
+  Clock3, AlertCircle, Zap, ChevronRight, BarChart3, PieChart,
+  Plus, Trash2, ShieldCheck
 } from 'lucide-react'
 import { rupiah } from '../data'
+import { adminTaskApi, distributionApi } from '../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -12,10 +15,74 @@ export default function DashboardAnalyticsModule({
   programs,
   donations,
   distributions,
+  users = [],
   onVerifyDonation,
-  setActiveTab,
   onShowToast
 }) {
+  const navigate = useNavigate()
+  const [crossReport, setCrossReport] = useState(null)
+  const [adminTasks, setAdminTasks] = useState([])
+  const [newTaskTitle, setNewTaskTitle] = useState('')
+  const [newTaskTargetRole, setNewTaskTargetRole] = useState('Admin Sedekah')
+
+  useEffect(() => {
+    distributionApi.crossAdminReport()
+      .then((res) => {
+        if (res?.data) setCrossReport(res.data)
+      })
+      .catch(() => {})
+
+    adminTaskApi.list()
+      .then((res) => {
+        if (Array.isArray(res?.data)) setAdminTasks(res.data)
+      })
+      .catch(() => {})
+  }, [])
+
+  const handleCreateTask = async (e) => {
+    e.preventDefault()
+    if (!newTaskTitle.trim()) return
+    try {
+      const res = await adminTaskApi.create({
+        title: newTaskTitle.trim(),
+        assignedRole: newTaskTargetRole,
+        priority: 'Tinggi',
+      })
+      if (res?.data) {
+        setAdminTasks((prev) => [res.data, ...prev])
+        setNewTaskTitle('')
+        onShowToast?.('Tugas Ditambahkan', `Tugas untuk ${newTaskTargetRole} berhasil dibuat.`)
+      }
+    } catch (error) {
+      onShowToast?.('Gagal', error.message || 'Gagal menambah tugas admin.')
+    }
+  }
+
+  const handleCycleTaskStatus = async (task) => {
+    const nextStatus =
+      task.status === 'Baru'
+        ? 'Dikerjakan'
+        : task.status === 'Dikerjakan'
+          ? 'Selesai'
+          : 'Baru'
+    try {
+      const res = await adminTaskApi.update(task.id, { status: nextStatus })
+      if (res?.data) {
+        setAdminTasks((prev) => prev.map((t) => (t.id === task.id ? res.data : t)))
+      }
+    } catch (error) {
+      onShowToast?.('Gagal', error.message || 'Gagal memperbarui status tugas.')
+    }
+  }
+
+  const handleDeleteTask = async (id) => {
+    try {
+      await adminTaskApi.remove(id)
+      setAdminTasks((prev) => prev.filter((t) => t.id !== id))
+    } catch (error) {
+      onShowToast?.('Gagal', error.message || 'Gagal menghapus tugas.')
+    }
+  }
   // Aggregate stats
   const analytics = useMemo(() => {
     const verifiedDonations = donations.filter((d) => d.status === 'Terverifikasi')
@@ -35,18 +102,27 @@ export default function DashboardAnalyticsModule({
     }
   }, [donations, distributions])
 
-  // Category distribution
+  // Category distribution (mendukung kategori manual dinamis)
   const categoryStats = useMemo(() => {
-    const categories = ['Bantuan Pangan', 'Pendidikan', 'Infrastruktur', 'Kemanusiaan']
-    const colors = {
-      'Bantuan Pangan': 'bg-emerald-500',
-      'Pendidikan': 'bg-blue-500',
-      'Infrastruktur': 'bg-amber-500',
-      'Kemanusiaan': 'bg-rose-500'
-    }
+    const palette = [
+      'bg-emerald-500',
+      'bg-blue-500',
+      'bg-amber-500',
+      'bg-rose-500',
+      'bg-purple-500',
+      'bg-teal-500'
+    ]
+    const dynamicCategories = Array.from(
+      new Set(
+        programs
+          .map((p) => p.category)
+          .filter(Boolean)
+          .concat(['Bantuan Pangan', 'Pendidikan', 'Infrastruktur', 'Kemanusiaan'])
+      )
+    )
 
     const totalPrograms = programs.length || 1
-    return categories.map((cat) => {
+    return dynamicCategories.map((cat, idx) => {
       const progs = programs.filter((p) => p.category === cat)
       const count = progs.length
       const collected = progs.reduce((s, p) => s + (p.collected || 0), 0)
@@ -56,22 +132,67 @@ export default function DashboardAnalyticsModule({
         count,
         collected,
         percentage,
-        color: colors[cat]
+        color: palette[idx % palette.length]
       }
     })
   }, [programs])
 
-  // Monthly dummy chart data
-  const monthlyData = [
-    { month: 'Mei', in: 14500000, out: 11000000 },
-    { month: 'Jun', in: 19800000, out: 16200000 },
-    { month: 'Jul', in: 24200000, out: 18500000 },
-    { month: 'Agu', in: 28900000, out: 22400000 },
-    { month: 'Sep', in: 34100000, out: 27800000 },
-    { month: 'Okt', in: analytics.totalVerifiedIn, out: analytics.totalDistributed }
-  ]
+  // Monthly cashflow computed from verified donations & distributions (SSOT)
+  const monthlyData = useMemo(() => {
+    const map = new Map()
+    const extractLabel = (dateStr) => {
+      if (!dateStr) return 'Okt 2026'
+      const text = String(dateStr)
+      const isoMatch = text.match(/^(\d{4})-(\d{2})/)
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+      if (isoMatch) {
+        const idx = Math.max(0, Math.min(11, Number(isoMatch[2]) - 1))
+        return `${monthNames[idx]} ${isoMatch[1]}`
+      }
+      const parts = text.split(' ')
+      return parts.length >= 3 ? `${parts[1]} ${parts[2].replace(',', '')}` : text
+    }
 
-  const maxVal = Math.max(...monthlyData.map((m) => Math.max(m.in, m.out))) || 40000000
+    for (const d of donations) {
+      if (d.status !== 'Terverifikasi') continue
+      const label = extractLabel(d.date)
+      const entry = map.get(label) || { month: label, in: 0, out: 0 }
+      entry.in += Number(d.amount || 0)
+      map.set(label, entry)
+    }
+
+    for (const dist of distributions) {
+      if (dist.status && dist.status !== 'Tersalurkan') continue
+      const label = extractLabel(dist.date)
+      const entry = map.get(label) || { month: label, in: 0, out: 0 }
+      entry.out += Number(dist.amount || 0)
+      map.set(label, entry)
+    }
+
+    const rows = Array.from(map.values())
+    return rows.length > 0
+      ? rows.slice(-6)
+      : [{ month: 'Okt 2026', in: analytics.totalVerifiedIn, out: analytics.totalDistributed }]
+  }, [donations, distributions, analytics.totalVerifiedIn, analytics.totalDistributed])
+
+  const paymentSummaryText = useMemo(() => {
+    const verified = donations.filter((d) => d.status === 'Terverifikasi')
+    if (verified.length === 0) {
+      return 'Belum ada transaksi terverifikasi untuk ringkasan kanal pembayaran.'
+    }
+    const counts = new Map()
+    for (const d of verified) {
+      const m = d.method || 'Lainnya'
+      counts.set(m, (counts.get(m) || 0) + 1)
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name, cnt]) => `${Math.round((cnt / verified.length) * 100)}% ${name}`)
+      .join(', ')
+  }, [donations])
+
+  const maxVal = Math.max(...monthlyData.map((m) => Math.max(m.in, m.out)), 1000000)
 
   return (
     <div className="space-y-6">
@@ -89,7 +210,7 @@ export default function DashboardAnalyticsModule({
         {analytics.pendingCount > 0 && (
           <button
             type="button"
-            onClick={() => setActiveTab('transactions')}
+            onClick={() => navigate('/admin/transaksi?tab=verification')}
             className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
           >
             <Clock3 size={15} className="text-amber-600 animate-spin" />
@@ -220,7 +341,7 @@ export default function DashboardAnalyticsModule({
           </div>
 
           <div className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-muted">
-            <span className="font-bold text-slate-700">Payment Gateway Preferensi:</span> 48% donatur menggunakan QRIS Dinamis, 36% Virtual Account Bank, dan 16% E-Wallet.
+            <span className="font-bold text-slate-700">Kanal Pembayaran Terverifikasi:</span> {paymentSummaryText}.
           </div>
         </div>
       </div>
@@ -236,7 +357,7 @@ export default function DashboardAnalyticsModule({
             </div>
             <button
               type="button"
-              onClick={() => setActiveTab('transactions')}
+              onClick={() => navigate('/admin/transaksi')}
               className="text-xs font-bold text-forest hover:underline"
             >
               Buka Semua Transaksi →
@@ -279,7 +400,7 @@ export default function DashboardAnalyticsModule({
             </div>
             <button
               type="button"
-              onClick={() => setActiveTab('programs')}
+              onClick={() => navigate('/admin/program')}
               className="text-xs font-bold text-forest hover:underline"
             >
               Kelola Program →
@@ -294,7 +415,9 @@ export default function DashboardAnalyticsModule({
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="font-bold text-xs text-ink">{p.title}</p>
-                      <p className="text-[11px] text-muted">{p.category} · {p.days} hari tersisa</p>
+                      <p className="text-[11px] text-muted">
+                        {p.category} · {p.isUnlimited ? 'Tanpa Batas' : `${p.days ?? 0} hari tersisa`}
+                      </p>
                     </div>
                     <span className="text-xs font-bold text-forest">{pct}%</span>
                   </div>
@@ -308,6 +431,118 @@ export default function DashboardAnalyticsModule({
                 </div>
               )
             })}
+          </div>
+        </div>
+      </div>
+
+      {/* Super Admin: Laporan Lintas Admin & Manajemen Tugas */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="rounded-2xl border border-purple-200/80 bg-white p-5 shadow-soft">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-extrabold text-ink flex items-center gap-1.5">
+                <ShieldCheck size={15} className="text-purple-600" />
+                Laporan Lintas Admin (Super Admin)
+              </h3>
+              <p className="text-xs text-muted">Ringkasan kinerja Admin Sedekah &amp; Admin Konten</p>
+            </div>
+            <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-[10px] font-bold text-purple-700">
+              {users.length} Pengurus
+            </span>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3">
+              <p className="font-extrabold text-emerald-900">Divisi Admin Sedekah</p>
+              <p className="mt-1 text-slate-600">
+                Terverifikasi: <strong>{money(crossReport?.financeSummary?.verifiedDonationsTotal ?? analytics.totalVerifiedIn)}</strong>
+              </p>
+              <p className="text-slate-600">
+                Tersalurkan: <strong>{money(crossReport?.financeSummary?.distributedTotal ?? analytics.totalDistributed)}</strong>
+              </p>
+              <p className="text-slate-600">
+                Antrean: <strong>{crossReport?.financeSummary?.pendingDonationsCount ?? analytics.pendingCount} transaksi</strong>
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+              <p className="font-extrabold text-blue-900">Divisi Admin Konten</p>
+              <p className="mt-1 text-slate-600">
+                Program: <strong>{crossReport?.contentSummary?.totalPrograms ?? programs.length}</strong> ({crossReport?.contentSummary?.unlimitedPrograms ?? programs.filter((p) => p.isUnlimited).length} tanpa batas)
+              </p>
+              <p className="text-slate-600">
+                Berita Dipublikasi: <strong>{crossReport?.contentSummary?.publishedArticles ?? 0}</strong>
+              </p>
+              <p className="text-slate-600">
+                Galeri Kegiatan: <strong>{crossReport?.contentSummary?.totalActivities ?? 0}</strong>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-soft">
+          <div className="border-b border-slate-100 pb-3">
+            <h3 className="text-sm font-extrabold text-ink">Penugasan Admin Lintas Divisi</h3>
+            <p className="text-xs text-muted">Buat dan pantau status tugas untuk Admin Sedekah / Konten</p>
+          </div>
+
+          <form onSubmit={handleCreateTask} className="mt-3 flex flex-col sm:flex-row gap-2 text-xs">
+            <input
+              type="text"
+              value={newTaskTitle}
+              onChange={(e) => setNewTaskTitle(e.target.value)}
+              placeholder="Judul tugas baru..."
+              className="flex-1 rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-forest"
+            />
+            <select
+              value={newTaskTargetRole}
+              onChange={(e) => setNewTaskTargetRole(e.target.value)}
+              className="rounded-xl border border-slate-200 px-2.5 py-2 outline-none focus:border-forest"
+            >
+              <option value="Admin Sedekah">Admin Sedekah</option>
+              <option value="Admin Konten">Admin Konten</option>
+            </select>
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-forest px-3 py-2 font-bold text-white hover:bg-forest/90"
+            >
+              <Plus size={14} /> Tambah
+            </button>
+          </form>
+
+          <div className="mt-3 space-y-2 max-h-48 overflow-y-auto">
+            {adminTasks.length === 0 ? (
+              <p className="text-xs text-muted py-3 text-center">Belum ada tugas admin aktif.</p>
+            ) : (
+              adminTasks.map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-ink truncate">{t.title}</p>
+                    <p className="text-[10px] text-muted">{t.assignedRole || t.assignedToName || 'Umum'} · Prioritas {t.priority}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCycleTaskStatus(t)}
+                      className="rounded-lg bg-white border border-slate-200 px-2 py-1 text-[10px] font-bold text-slate-700 hover:border-forest"
+                    >
+                      {t.status}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTask(t.id)}
+                      className="rounded-lg p-1 text-rose-500 hover:bg-rose-50"
+                      title="Hapus tugas"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

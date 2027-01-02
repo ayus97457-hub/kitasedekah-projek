@@ -450,7 +450,11 @@ export default function ProgramDetailPage({
                     <span>Target: <strong className="text-ink font-bold">{money(program.target)}</strong></span>
                     <span className="flex items-center gap-1 text-slate-700 font-bold">
                       <Clock size={13} className="text-forest" />
-                      {program.days > 0 ? `${program.days} hari lagi` : 'Selesai'}
+                      {program.isUnlimited
+                        ? 'Tanpa Batas Waktu'
+                        : program.days > 0
+                          ? `${program.days} hari lagi`
+                          : 'Selesai'}
                     </span>
                   </div>
                 </div>
@@ -584,7 +588,6 @@ export default function ProgramDetailPage({
           <div className="flex items-center gap-4 text-slate-500 font-medium">
             <Link to="/" className="hover:text-forest">Beranda</Link>
             <Link to="/donasi" className="hover:text-forest">Form Donasi</Link>
-            <Link to="/admin/login" className="hover:text-forest">Portal Staf</Link>
           </div>
         </div>
       </footer>

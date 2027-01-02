@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
-import { Leaf, Mail, Lock, Eye, EyeOff, LogIn, ShieldAlert } from 'lucide-react'
+import { getDefaultAdminRoute } from '../../services/api'
+import { Mail, Lock, Eye, EyeOff, LogIn, ShieldAlert } from 'lucide-react'
 
 export default function LoginPage() {
   const { login } = useAuth()
@@ -13,6 +14,32 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [emailEditable, setEmailEditable] = useState(false)
+  const [passEditable, setPassEditable] = useState(false)
+
+  // Reset form saat mount atau dipulihkan via tombol Back/Forward browser agar tidak terisi otomatis
+  useEffect(() => {
+    const resetFields = () => {
+      setEmail('')
+      setPassword('')
+      setShowPass(false)
+      setError('')
+      setEmailEditable(false)
+      setPassEditable(false)
+    }
+
+    resetFields()
+
+    const handlePageShow = () => resetFields()
+    const handlePopState = () => resetFields()
+
+    window.addEventListener('pageshow', handlePageShow)
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow)
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [location.key])
 
   // Tujuan sebelum redirect (jika ada)
   const from = location.state?.from?.pathname || null
@@ -31,12 +58,10 @@ export default function LoginPage() {
     }
 
     const user = result.user
+    setEmail('')
+    setPassword('')
     // Redirect sesuai role, atau ke halaman yang dituju sebelumnya
-    const destination =
-      from ||
-      (user.role === 'Admin Sedekah'
-        ? '/admin/dashboard-keuangan'
-        : '/admin/dashboard-konten')
+    const destination = from || getDefaultAdminRoute(user.role)
 
     navigate(destination, { replace: true })
   }
@@ -60,7 +85,7 @@ export default function LoginPage() {
 
           <h1 className="mb-1 text-xl font-black text-ink">Masuk ke Panel Admin</h1>
           <p className="mb-6 text-xs text-muted">
-            Hanya untuk Admin Sedekah &amp; Admin Konten yang terdaftar.
+            Hanya untuk Super Admin, Admin Sedekah, &amp; Admin Konten yang terdaftar.
           </p>
 
           {error && (
@@ -70,7 +95,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <form onSubmit={handleSubmit} autoComplete="off" noValidate className="space-y-4">
             {/* Email */}
             <div>
               <label htmlFor="login-email" className="mb-1.5 block text-xs font-semibold text-ink">
@@ -80,8 +105,11 @@ export default function LoginPage() {
                 <Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   id="login-email"
+                  name="ks_staff_email"
                   type="email"
-                  autoComplete="email"
+                  autoComplete="off"
+                  readOnly={!emailEditable}
+                  onFocus={() => setEmailEditable(true)}
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -100,8 +128,11 @@ export default function LoginPage() {
                 <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   id="login-password"
+                  name="ks_staff_secret"
                   type={showPass ? 'text' : 'password'}
-                  autoComplete="current-password"
+                  autoComplete="new-password"
+                  readOnly={!passEditable}
+                  onFocus={() => setPassEditable(true)}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -132,14 +163,6 @@ export default function LoginPage() {
               {loading ? 'Memverifikasi…' : 'Masuk'}
             </button>
           </form>
-
-          {/* Demo hint */}
-          <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-[11px] text-muted">
-            <p className="font-bold text-forest mb-1">Akun Demo (Prototype):</p>
-            <p>Admin Sedekah: <span className="font-mono text-ink">ahmad.fauzi@kitasedekah.id</span></p>
-            <p>Admin Konten: <span className="font-mono text-ink">budi.santoso@kitasedekah.id</span></p>
-            <p className="mt-1">Kata sandi: <span className="font-mono text-ink">demo123</span></p>
-          </div>
         </div>
 
         <p className="mt-6 text-center text-[11px] text-slate-400">

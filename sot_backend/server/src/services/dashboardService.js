@@ -1,9 +1,11 @@
+import { getAdminTaskCounts, findAllAdminTasks } from '../repositories/adminTaskRepository.js';
 import {
   getCategoryBreakdown,
   getContentAggregates,
   getFinanceAggregates,
   getPublicOverviewData,
 } from '../repositories/dashboardRepository.js';
+import { findAllUsers } from '../repositories/userRepository.js';
 
 function mergeMonthlyCashflow(inflows, outflows) {
   const map = new Map();
@@ -107,7 +109,10 @@ export async function getContentDashboard() {
         category: p.category,
         target,
         collected,
-        days: Number(p.days_remaining || 0),
+        days: p.is_unlimited ? null : p.days_remaining !== null ? Number(p.days_remaining) : null,
+        isUnlimited: Boolean(p.is_unlimited),
+        startDate: p.start_date ? new Date(p.start_date).toISOString().slice(0, 10) : null,
+        endDate: p.end_date ? new Date(p.end_date).toISOString().slice(0, 10) : null,
         status: p.program_status,
         donors: Number(p.donors_count || 0),
         image: p.image_url,
@@ -196,6 +201,46 @@ export async function getPublicOverview() {
       id: f.id,
       q: f.question_text,
       a: f.answer_text,
+    })),
+  };
+}
+
+/**
+ * Laporan Lintas Admin khusus Super Admin (gabungan KPI keuangan, konten, pengurus, dan tugas admin).
+ */
+export async function getCrossAdminReport() {
+  const [analytics, taskCounts, tasks, users] = await Promise.all([
+    getExecutiveAnalytics(),
+    getAdminTaskCounts(),
+    findAllAdminTasks(),
+    findAllUsers(),
+  ]);
+
+  return {
+    ...analytics,
+    adminsOverview: {
+      totalAdmins: users.length,
+      activeAdmins: users.filter((u) => u.account_status === 'Aktif').length,
+      byRole: users.reduce((acc, u) => {
+        acc[u.user_role] = (acc[u.user_role] || 0) + 1;
+        return acc;
+      }, {}),
+    },
+    tasksSummary: {
+      totalTasks: Number(taskCounts?.total_tasks || 0),
+      newTasks: Number(taskCounts?.new_tasks || 0),
+      inProgressTasks: Number(taskCounts?.in_progress_tasks || 0),
+      completedTasks: Number(taskCounts?.completed_tasks || 0),
+    },
+    recentTasks: tasks.slice(0, 10).map((t) => ({
+      id: t.id,
+      title: t.title,
+      assignedTo: t.assigned_to,
+      assignedToName: t.assigned_to_name,
+      assignedRole: t.assigned_role,
+      priority: t.priority,
+      status: t.task_status,
+      dueDate: t.due_date,
     })),
   };
 }

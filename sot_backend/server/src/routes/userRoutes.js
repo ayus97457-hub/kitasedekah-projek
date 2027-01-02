@@ -6,12 +6,13 @@ import {
   putUser,
   removeUser,
 } from '../controllers/userController.js';
-import { verifyToken } from '../middleware/authMiddleware.js';
+import { requireRole, verifyToken } from '../middleware/authMiddleware.js';
+import { noCacheHeaders } from '../middleware/cacheMiddleware.js';
 import { requireBodyFields } from '../middleware/validateMiddleware.js';
 
 const userRouter = Router();
 
-userRouter.use(verifyToken);
+userRouter.use(noCacheHeaders, verifyToken, requireRole('super_admin'));
 
 userRouter.get('/', getUsers);
 userRouter.post(

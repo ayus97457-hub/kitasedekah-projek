@@ -13,6 +13,34 @@ const FONNTE_BASE_URL =
 const TOKEN_STORAGE_KEY = 'kitasedekah_jwt_token';
 const USER_STORAGE_KEY = 'kitasedekah_auth_user';
 const FONNTE_TOKEN_STORAGE_KEY = 'kitasedekah_fonnte_token';
+const LOGOUT_BROADCAST_KEY = 'kitasedekah_logout_at';
+const AUTH_CHANNEL_NAME = 'kitasedekah_auth_channel';
+
+export function broadcastAuthLogout() {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(LOGOUT_BROADCAST_KEY, String(Date.now()));
+  } catch {
+    // Abaikan error storage quota/private mode
+  }
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel(AUTH_CHANNEL_NAME);
+      ch.postMessage({ type: 'LOGOUT' });
+      ch.close();
+    } catch {
+      // Abaikan jika BroadcastChannel tidak didukung
+    }
+  }
+}
+
+export function getAuthChannelName() {
+  return AUTH_CHANNEL_NAME;
+}
+
+export function getLogoutBroadcastKey() {
+  return LOGOUT_BROADCAST_KEY;
+}
 
 export function getFonnteToken() {
   return (
@@ -31,30 +59,63 @@ export function setFonnteToken(token) {
 }
 
 export function getAuthToken() {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  if (typeof window === 'undefined') return null;
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
 export function setAuthSession(token, user) {
+  if (typeof window === 'undefined') return;
   if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
   }
   if (user) {
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+    sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
   }
 }
 
 export function getStoredUser() {
+  if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    const raw = sessionStorage.getItem(USER_STORAGE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
 }
 
-export function clearAuthSession() {
+export function clearAuthSession({ broadcast = false } = {}) {
+  if (typeof window === 'undefined') return;
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  sessionStorage.removeItem(USER_STORAGE_KEY);
+  sessionStorage.removeItem(FONNTE_TOKEN_STORAGE_KEY);
   localStorage.removeItem(TOKEN_STORAGE_KEY);
   localStorage.removeItem(USER_STORAGE_KEY);
+  document.cookie = 'ks_session=; Max-Age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+  if (broadcast) {
+    broadcastAuthLogout();
+  }
+}
+
+export function normalizeRole(role) {
+  const raw = String(role || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (raw === 'super_admin') return 'super_admin';
+  if (raw === 'admin_sedekah') return 'Admin Sedekah';
+  if (raw === 'admin_konten') return 'Admin Konten';
+  return role || '';
+}
+
+export function isSuperAdminRole(role) {
+  return normalizeRole(role) === 'super_admin';
+}
+
+export function getDefaultAdminRoute(role) {
+  const normalized = normalizeRole(role);
+  if (normalized === 'super_admin') return '/admin/dashboard';
+  if (normalized === 'Admin Sedekah') return '/admin/dashboard-keuangan';
+  return '/admin/dashboard-konten';
 }
 
 export async function apiRequest(path, options = {}) {
@@ -70,6 +131,7 @@ export async function apiRequest(path, options = {}) {
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
+    credentials: 'include',
     headers,
   });
 
@@ -80,6 +142,12 @@ export async function apiRequest(path, options = {}) {
   }));
 
   if (!response.ok || payload.success === false) {
+    if (response.status === 401 && path !== '/auth/login') {
+      clearAuthSession();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('kitasedekah:unauthorized'));
+      }
+    }
     const error = new Error(payload.message || `HTTP Error ${response.status}`);
     error.status = response.status;
     error.code = payload.meta?.code || 'API_ERROR';
@@ -95,6 +163,10 @@ export const authApi = {
     apiRequest('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
+    }),
+  logout: () =>
+    apiRequest('/auth/logout', {
+      method: 'POST',
     }),
   me: () => apiRequest('/auth/me'),
   updatePassword: (currentPassword, newPassword) =>
@@ -239,6 +311,17 @@ export const programApi = {
   remove: (id) => apiRequest(`/programs/${id}`, { method: 'DELETE' }),
 };
 
+export const programCategoryApi = {
+  list: () => apiRequest('/program-categories'),
+  create: (body) =>
+    apiRequest('/program-categories', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  remove: (id) =>
+    apiRequest(`/program-categories/${id}`, { method: 'DELETE' }),
+};
+
 export const contentApi = {
   createArticle: (body) =>
     apiRequest('/articles', { method: 'POST', body: JSON.stringify(body) }),
@@ -262,6 +345,22 @@ export const distributionApi = {
     }),
   remove: (id) => apiRequest(`/distributions/${id}`, { method: 'DELETE' }),
   financialReport: () => apiRequest('/reports/financials'),
+  crossAdminReport: () => apiRequest('/reports/cross-admin'),
+};
+
+export const adminTaskApi = {
+  list: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return apiRequest(`/admin-tasks${query ? `?${query}` : ''}`);
+  },
+  create: (body) =>
+    apiRequest('/admin-tasks', { method: 'POST', body: JSON.stringify(body) }),
+  update: (id, body) =>
+    apiRequest(`/admin-tasks/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  remove: (id) => apiRequest(`/admin-tasks/${id}`, { method: 'DELETE' }),
 };
 
 export const dashboardApi = {

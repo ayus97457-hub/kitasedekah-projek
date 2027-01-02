@@ -1,11 +1,11 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useCallback } from 'react'
 import {
   HeartHandshake, Plus, Search, Filter, CalendarDays, Users,
   Trash2, Eye, Pencil, CheckCircle2, AlertCircle, ArrowUpRight,
   Sparkles, Check, X, Leaf, Upload, Image as ImageIcon
 } from 'lucide-react'
 import { rupiah } from '../data'
-import { programApi } from '../services/api'
+import { programApi, programCategoryApi } from '../services/api'
 
 const money = (n) => rupiah(n).replace(',00', '')
 
@@ -39,7 +39,8 @@ const PRESET_BANNERS = [
 export default function ProgramsModule({
   programs,
   setPrograms,
-  donations,
+  donations = [],
+  hideDonorWidget = false,
   onShowToast
 }) {
   const [query, setQuery] = useState('')
@@ -55,12 +56,57 @@ export default function ProgramsModule({
     id: '',
     title: '',
     category: 'Bantuan Pangan',
+    customCategory: '',
+    useManualCategory: false,
     target: '',
-    days: 30,
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: '',
+    isUnlimited: false,
     status: 'Aktif',
     image: '',
     description: ''
   })
+
+  const [masterCategories, setMasterCategories] = useState([
+    'Bantuan Pangan',
+    'Pendidikan',
+    'Infrastruktur',
+    'Kemanusiaan'
+  ])
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const res = await programCategoryApi.list()
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        setMasterCategories(res.data.map((c) => c.name))
+      }
+    } catch {
+      // Fallback ke daftar kategori dari program eksisting
+    }
+  }, [])
+
+  useEffect(() => {
+    loadCategories()
+  }, [loadCategories])
+
+  const availableCategories = useMemo(() => {
+    const merged = new Set(masterCategories)
+    for (const p of programs) {
+      if (p.category) merged.add(p.category)
+    }
+    return Array.from(merged)
+  }, [masterCategories, programs])
+
+  const manualCategoryDuplicate = useMemo(() => {
+    if (!form.useManualCategory) return null
+    const cleaned = form.customCategory.trim().replace(/\s+/g, ' ').toLowerCase()
+    if (!cleaned) return null
+    return (
+      availableCategories.find(
+        (c) => c.trim().replace(/\s+/g, ' ').toLowerCase() === cleaned
+      ) || null
+    )
+  }, [form.useManualCategory, form.customCategory, availableCategories])
 
   const handleImageFileChange = (e) => {
     const file = e.target.files?.[0]
@@ -73,7 +119,10 @@ export default function ProgramsModule({
     }
   }
 
-  const categories = ['Semua', 'Bantuan Pangan', 'Pendidikan', 'Infrastruktur', 'Kemanusiaan']
+  const categories = useMemo(
+    () => ['Semua', ...availableCategories],
+    [availableCategories]
+  )
 
   const filteredPrograms = useMemo(() => {
     return programs.filter((p) => {
@@ -102,13 +151,21 @@ export default function ProgramsModule({
   }, [programs])
 
   const handleOpenAdd = () => {
+    const todayIso = new Date().toISOString().slice(0, 10)
+    const defaultEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10)
     setModalMode('add')
     setForm({
       id: '',
       title: '',
-      category: 'Bantuan Pangan',
+      category: availableCategories[0] || 'Bantuan Pangan',
+      customCategory: '',
+      useManualCategory: false,
       target: '',
-      days: 30,
+      startDate: todayIso,
+      endDate: defaultEnd,
+      isUnlimited: false,
       status: 'Aktif',
       image: 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85',
       description: ''
@@ -117,13 +174,20 @@ export default function ProgramsModule({
   }
 
   const handleOpenEdit = (prog) => {
+    const isPresetCat = availableCategories.some(
+      (c) => c.toLowerCase() === String(prog.category || '').toLowerCase()
+    )
     setModalMode('edit')
     setForm({
       id: prog.id,
       title: prog.title,
-      category: prog.category,
+      category: isPresetCat ? prog.category : '__manual__',
+      customCategory: isPresetCat ? '' : prog.category || '',
+      useManualCategory: !isPresetCat,
       target: prog.target,
-      days: prog.days,
+      startDate: prog.startDate || prog.start_date || new Date().toISOString().slice(0, 10),
+      endDate: prog.isUnlimited ? '' : prog.endDate || prog.end_date || '',
+      isUnlimited: Boolean(prog.isUnlimited),
       status: prog.status,
       image: prog.image,
       description: prog.description || ''
@@ -146,16 +210,47 @@ export default function ProgramsModule({
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!form.title || !form.target) {
-      onShowToast('Validasi Gagal', 'Harap isi judul kampanye dan target dana.')
+    const resolvedCategory = form.useManualCategory
+      ? form.customCategory.trim().replace(/\s+/g, ' ')
+      : form.category
+
+    if (!form.title || !form.target || !resolvedCategory) {
+      onShowToast('Validasi Gagal', 'Harap isi judul kampanye, kategori, dan target dana.')
+      return
+    }
+
+    if (form.useManualCategory && manualCategoryDuplicate) {
+      onShowToast(
+        'Kategori Duplikat',
+        `Kategori "${manualCategoryDuplicate}" sudah terdaftar. Pilih dari daftar atau gunakan nama kategori baru.`
+      )
+      return
+    }
+
+    if (!form.isUnlimited && !form.endDate) {
+      onShowToast(
+        'Validasi Gagal',
+        'Tanggal berakhir wajib diisi jika kampanye tidak tanpa batas waktu.'
+      )
+      return
+    }
+
+    if (!form.isUnlimited && form.startDate && form.endDate && form.endDate < form.startDate) {
+      onShowToast(
+        'Validasi Gagal',
+        'Tanggal berakhir tidak boleh lebih awal dari tanggal mulai.'
+      )
       return
     }
 
     const payload = {
       title: form.title,
-      category: form.category,
+      category: resolvedCategory,
+      isManualCategory: Boolean(form.useManualCategory),
       target: Number(form.target),
-      days: Number(form.days) || 30,
+      is_unlimited: Boolean(form.isUnlimited),
+      start_date: form.startDate || null,
+      end_date: form.isUnlimited ? null : form.endDate || null,
       status: form.status,
       image: form.image || 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85',
       description: form.description || form.title
@@ -166,15 +261,17 @@ export default function ProgramsModule({
         const res = await programApi.create(payload)
         const newProg = res.data
         setPrograms((prev) => [newProg, ...prev])
+        await loadCategories()
         setShowAddModal(false)
         onShowToast('Kampanye Dibuat', `Program "${newProg.title}" berhasil ditambahkan.`)
       } else {
-        const res = await programApi.update(form.id, { ...payload, days: Number(form.days) || 0 })
+        const res = await programApi.update(form.id, payload)
         const updatedProg = res.data
         setPrograms((prev) => prev.map((p) => (p.id === form.id ? updatedProg : p)))
         if (selectedProgram?.id === form.id) {
           setSelectedProgram(updatedProg)
         }
+        await loadCategories()
         setShowAddModal(false)
         onShowToast('Kampanye Diperbarui', `Program "${updatedProg.title}" berhasil diperbarui.`)
       }
@@ -323,7 +420,13 @@ export default function ProgramsModule({
                   <div className="flex items-center gap-2 text-[11px] text-muted">
                     <span>{p.id}</span>
                     <span>·</span>
-                    <span>{p.days > 0 ? `${p.days} hari tersisa` : 'Selesai'}</span>
+                    <span>
+                      {p.isUnlimited
+                        ? 'Tanpa Batas'
+                        : p.days > 0
+                          ? `${p.days} hari tersisa`
+                          : 'Selesai'}
+                    </span>
                   </div>
 
                   <h3 className="mt-1 text-base font-extrabold text-ink line-clamp-2">
@@ -361,7 +464,7 @@ export default function ProgramsModule({
                       onClick={() => setSelectedProgram(p)}
                       className="inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline"
                     >
-                      <Eye size={14} /> Detail & Donatur
+                      <Eye size={14} /> {hideDonorWidget ? 'Detail Program' : 'Detail & Donatur'}
                     </button>
 
                     <div className="flex items-center gap-1">
@@ -449,15 +552,51 @@ export default function ProgramsModule({
                 <div>
                   <label className="block font-bold text-ink">Kategori Program</label>
                   <select
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    value={form.useManualCategory ? '__manual__' : form.category}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (val === '__manual__') {
+                        setForm({ ...form, category: '__manual__', useManualCategory: true })
+                      } else {
+                        setForm({
+                          ...form,
+                          category: val,
+                          customCategory: '',
+                          useManualCategory: false
+                        })
+                      }
+                    }}
                     className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
                   >
-                    <option value="Bantuan Pangan">Bantuan Pangan</option>
-                    <option value="Pendidikan">Pendidikan</option>
-                    <option value="Infrastruktur">Infrastruktur</option>
-                    <option value="Kemanusiaan">Kemanusiaan</option>
+                    {availableCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    <option value="__manual__">+ Isi Kategori Manual...</option>
                   </select>
+                  {form.useManualCategory && (
+                    <div className="mt-2">
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={form.customCategory}
+                        onChange={(e) => setForm({ ...form, customCategory: e.target.value })}
+                        placeholder="Contoh: Kesehatan Lansia"
+                        className={`w-full rounded-xl border p-2.5 outline-none focus:border-forest ${
+                          manualCategoryDuplicate
+                            ? 'border-rose-400 bg-rose-50/50'
+                            : 'border-emerald-200 bg-emerald-50/40'
+                        }`}
+                      />
+                      {manualCategoryDuplicate && (
+                        <p className="mt-1 text-[11px] font-semibold text-rose-600">
+                          Kategori &quot;{manualCategoryDuplicate}&quot; sudah ada. Pilih dari daftar atau isi nama baru.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block font-bold text-ink">Target Dana (Rp)</label>
@@ -474,31 +613,63 @@ export default function ProgramsModule({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block font-bold text-ink">Durasi Kampanye (Hari)</label>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                <label className="flex items-center gap-2 cursor-pointer font-bold text-ink">
                   <input
-                    type="number"
-                    min="1"
-                    max="365"
-                    value={form.days}
-                    onChange={(e) => setForm({ ...form, days: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
+                    type="checkbox"
+                    checked={form.isUnlimited}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      setForm({
+                        ...form,
+                        isUnlimited: checked,
+                        endDate: checked ? '' : form.endDate
+                      })
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 text-forest focus:ring-forest"
                   />
+                  <span>Tanpa Batas Waktu (Is Unlimited)</span>
+                </label>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block font-bold text-ink">Tanggal Mulai</label>
+                    <input
+                      type="date"
+                      value={form.startDate}
+                      onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 outline-none focus:border-forest"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-ink">
+                      Tanggal Berakhir {!form.isUnlimited ? <span className="text-rose-500">*</span> : '(Nonaktif)'}
+                    </label>
+                    <input
+                      type="date"
+                      required={!form.isUnlimited}
+                      disabled={form.isUnlimited}
+                      min={form.startDate || undefined}
+                      value={form.isUnlimited ? '' : form.endDate}
+                      onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 outline-none focus:border-forest disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-bold text-ink">Status Kampanye</label>
-                  <select
-                    value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
-                  >
-                    <option value="Aktif">Aktif</option>
-                    <option value="Draft">Draft</option>
-                    <option value="Tercapai">Tercapai</option>
-                    <option value="Ditutup">Ditutup</option>
-                  </select>
-                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-ink">Status Kampanye</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 outline-none focus:border-forest"
+                >
+                  <option value="Aktif">Aktif</option>
+                  <option value="Draft">Draft</option>
+                  <option value="Tercapai">Tercapai</option>
+                  <option value="Ditutup">Ditutup</option>
+                </select>
               </div>
 
               <div>
@@ -650,7 +821,13 @@ export default function ProgramsModule({
                 </div>
                 <div className="mt-2 flex justify-between text-[11px] text-muted">
                   <span>{selectedProgram.donors} Donatur telah berkontribusi</span>
-                  <span>{selectedProgram.days} hari tersisa</span>
+                  <span>
+                    {selectedProgram.isUnlimited
+                      ? 'Tanpa Batas Waktu'
+                      : selectedProgram.days > 0
+                        ? `${selectedProgram.days} hari tersisa`
+                        : 'Selesai'}
+                  </span>
                 </div>
               </div>
 
@@ -661,33 +838,35 @@ export default function ProgramsModule({
                 </p>
               </div>
 
-              {/* Related Donors */}
-              <div className="pt-2 border-t border-slate-100">
-                <h4 className="font-bold text-ink">Donasi Terkait Program Ini</h4>
-                <div className="mt-2 space-y-1.5">
-                  {donations
-                    .filter((d) => d.program === selectedProgram.title)
-                    .slice(0, 4)
-                    .map((d) => (
-                      <div
-                        key={d.id}
-                        className="flex items-center justify-between rounded-xl bg-slate-50 p-2.5"
-                      >
-                        <div>
-                          <p className="font-bold text-ink">{d.donor}</p>
-                          <p className="text-[10px] text-muted">{d.date} · {d.method}</p>
+              {/* Related Donors (disembunyikan untuk Admin Konten) */}
+              {!hideDonorWidget && (
+                <div className="pt-2 border-t border-slate-100">
+                  <h4 className="font-bold text-ink">Donasi Terkait Program Ini</h4>
+                  <div className="mt-2 space-y-1.5">
+                    {donations
+                      .filter((d) => d.program === selectedProgram.title)
+                      .slice(0, 4)
+                      .map((d) => (
+                        <div
+                          key={d.id}
+                          className="flex items-center justify-between rounded-xl bg-slate-50 p-2.5"
+                        >
+                          <div>
+                            <p className="font-bold text-ink">{d.donor}</p>
+                            <p className="text-[10px] text-muted">{d.date} · {d.method}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-bold text-forest">{money(d.amount)}</p>
+                            <span className="text-[10px] font-semibold text-emerald-600">{d.status}</span>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <p className="font-bold text-forest">{money(d.amount)}</p>
-                          <span className="text-[10px] font-semibold text-emerald-600">{d.status}</span>
-                        </div>
-                      </div>
-                    ))}
-                  {donations.filter((d) => d.program === selectedProgram.title).length === 0 && (
-                    <p className="text-center py-3 text-muted">Belum ada donasi untuk program ini.</p>
-                  )}
+                      ))}
+                    {donations.filter((d) => d.program === selectedProgram.title).length === 0 && (
+                      <p className="text-center py-3 text-muted">Belum ada donasi untuk program ini.</p>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Action buttons inside detail modal */}
               <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">

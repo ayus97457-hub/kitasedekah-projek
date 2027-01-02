@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import adminTaskRouter from './adminTaskRoutes.js';
 import authRouter from './authRoutes.js';
 import {
   activityRouter,
@@ -12,7 +13,7 @@ import distributionRouter from './distributionRoutes.js';
 import donationRouter from './donationRoutes.js';
 import donorRouter from './donorRoutes.js';
 import healthRouter from './healthRoutes.js';
-import programRouter from './programRoutes.js';
+import programRouter, { programCategoryRouter } from './programRoutes.js';
 import publicRouter from './publicRoutes.js';
 import reportRouter from './reportRoutes.js';
 import userRouter from './userRoutes.js';
@@ -26,8 +27,10 @@ apiRouter.use('/public', publicRouter);
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/users', userRouter);
 apiRouter.use('/donors', donorRouter);
+apiRouter.use('/admin-tasks', adminTaskRouter);
 apiRouter.use('/dashboard', dashboardRouter);
 apiRouter.use('/programs', programRouter);
+apiRouter.use('/program-categories', programCategoryRouter);
 apiRouter.use('/articles', articleRouter);
 apiRouter.use('/activities', activityRouter);
 apiRouter.use('/configs', configRouter);

@@ -16,6 +16,7 @@ import {
   trackDonations,
 } from '../controllers/donationController.js';
 import { requireRole, verifyToken } from '../middleware/authMiddleware.js';
+import { noCacheHeaders } from '../middleware/cacheMiddleware.js';
 import { requireBodyFields } from '../middleware/validateMiddleware.js';
 
 const donationRouter = Router();
@@ -42,25 +43,57 @@ donationRouter.post(
   postSimulatePayment
 );
 
-// Endpoint Terproteksi (Khusus Admin Sedekah)
-donationRouter.get('/', verifyToken, requireRole('Admin Sedekah'), getDonations);
+// Endpoint Terproteksi (Admin Sedekah & Super Admin)
+donationRouter.get(
+  '/',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Sedekah', 'super_admin'),
+  getDonations
+);
 donationRouter.post(
   '/manual',
+  noCacheHeaders,
   verifyToken,
-  requireRole('Admin Sedekah'),
+  requireRole('Admin Sedekah', 'super_admin'),
   requireBodyFields(['programId', 'amount']),
   postManualDonation
 );
-donationRouter.get('/:id', verifyToken, requireRole('Admin Sedekah'), getDonationById);
+donationRouter.get(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Sedekah', 'super_admin'),
+  getDonationById
+);
 donationRouter.patch(
   '/:id/verify',
+  noCacheHeaders,
   verifyToken,
-  requireRole('Admin Sedekah'),
+  requireRole('Admin Sedekah', 'super_admin'),
   requireBodyFields(['status']),
   patchVerifyDonation
 );
-donationRouter.put('/:id', verifyToken, requireRole('Admin Sedekah'), putDonation);
-donationRouter.patch('/:id', verifyToken, requireRole('Admin Sedekah'), putDonation);
-donationRouter.delete('/:id', verifyToken, requireRole('Admin Sedekah'), removeDonation);
+donationRouter.put(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Sedekah', 'super_admin'),
+  putDonation
+);
+donationRouter.patch(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Sedekah', 'super_admin'),
+  putDonation
+);
+donationRouter.delete(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Sedekah', 'super_admin'),
+  removeDonation
+);
 
 export default donationRouter;

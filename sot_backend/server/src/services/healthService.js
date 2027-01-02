@@ -8,6 +8,7 @@ const CORE_TABLES = [
   'users',
   'donors',
   'payment_channels',
+  'program_categories',
   'programs',
   'donations',
   'distributions',
@@ -17,6 +18,8 @@ const CORE_TABLES = [
   'platform_configs',
   'webhook_logs',
   'whatsapp_logs',
+  'user_sessions',
+  'admin_tasks',
 ];
 
 /**

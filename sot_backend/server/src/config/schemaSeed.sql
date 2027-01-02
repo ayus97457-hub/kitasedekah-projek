@@ -8,6 +8,12 @@
 -- Sumber Konversi: src/data.js (Frontend Prototype) + Tabel Operasional
 -- ============================================================================
 
+CREATE DATABASE IF NOT EXISTS `kitasedekah_db`
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE `kitasedekah_db`;
+
 -- ============================================================================
 -- 1. TABEL OPERASIONAL: USERS (Admin Pengurus Internal — RBAC)
 --    Sumber Frontend: adminUsers / initialUsers di src/data.js
@@ -17,7 +23,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `full_name` VARCHAR(120) NOT NULL,
   `email` VARCHAR(120) NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL COMMENT 'Bcrypt hash (demo password: demo123)',
-  `user_role` ENUM('Admin Sedekah', 'Admin Konten') NOT NULL,
+  `user_role` ENUM('super_admin', 'Super Admin', 'Admin Sedekah', 'Admin Konten', 'admin_sedekah', 'admin_konten') NOT NULL,
   `account_status` ENUM('Aktif', 'Nonaktif') NOT NULL DEFAULT 'Aktif',
   `avatar_url` TEXT DEFAULT NULL,
   `joined_date` VARCHAR(30) DEFAULT NULL,
@@ -77,16 +83,39 @@ CREATE TABLE IF NOT EXISTS `payment_channels` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
+-- 3B. TABEL MASTER KATEGORI PROGRAM: PROGRAM_CATEGORIES
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS `program_categories` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name` VARCHAR(100) NOT NULL,
+  `slug` VARCHAR(120) NOT NULL,
+  `normalized_name` VARCHAR(100) NOT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_by` VARCHAR(36) DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_program_categories_normalized` (`normalized_name`),
+  UNIQUE KEY `uq_program_categories_slug` (`slug`),
+  KEY `fk_program_categories_created_by` (`created_by`),
+  CONSTRAINT `fk_program_categories_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
 -- 4. TABEL MASTER PROGRAM DONASI: PROGRAMS
 --    Sumber Frontend: programs di src/data.js
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS `programs` (
   `id` VARCHAR(36) NOT NULL,
   `title` VARCHAR(200) NOT NULL,
-  `category` ENUM('Bantuan Pangan', 'Pendidikan', 'Infrastruktur', 'Kemanusiaan') NOT NULL,
+  `category` VARCHAR(100) NOT NULL,
+  `category_id` INT UNSIGNED DEFAULT NULL,
   `target_amount` DECIMAL(15, 2) NOT NULL,
   `collected_amount` DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
-  `days_remaining` INT UNSIGNED NOT NULL DEFAULT 30,
+  `days_remaining` INT UNSIGNED DEFAULT NULL,
+  `is_unlimited` TINYINT(1) NOT NULL DEFAULT 0,
+  `start_date` DATE DEFAULT NULL,
+  `end_date` DATE DEFAULT NULL,
   `program_status` ENUM('Draft', 'Aktif', 'Tercapai', 'Ditutup') NOT NULL DEFAULT 'Aktif',
   `image_url` LONGTEXT DEFAULT NULL,
   `donors_count` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -96,7 +125,9 @@ CREATE TABLE IF NOT EXISTS `programs` (
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_programs_cat_status` (`category`, `program_status`),
+  KEY `fk_programs_category` (`category_id`),
   KEY `fk_programs_created_by` (`created_by`),
+  CONSTRAINT `fk_programs_category` FOREIGN KEY (`category_id`) REFERENCES `program_categories` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_programs_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -284,17 +315,69 @@ CREATE TABLE IF NOT EXISTS `whatsapp_logs` (
   CONSTRAINT `fk_wa_logs_donation` FOREIGN KEY (`donation_id`) REFERENCES `donations` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ============================================================================
+-- 13. TABEL SESI AUTENTIKASI: USER_SESSIONS (Token/Session Revocation)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS `user_sessions` (
+  `id` VARCHAR(64) NOT NULL,
+  `user_id` VARCHAR(36) NOT NULL,
+  `token_hash` CHAR(64) NOT NULL,
+  `user_agent` VARCHAR(255) DEFAULT NULL,
+  `ip_address` VARCHAR(64) DEFAULT NULL,
+  `is_revoked` TINYINT(1) NOT NULL DEFAULT 0,
+  `revoked_at` DATETIME DEFAULT NULL,
+  `expires_at` DATETIME NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user_sessions_user` (`user_id`),
+  KEY `idx_user_sessions_expires` (`expires_at`),
+  CONSTRAINT `fk_user_sessions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
+-- 14. TABEL TUGAS & LAPORAN LINTAS ADMIN: ADMIN_TASKS (Super Admin)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS `admin_tasks` (
+  `id` VARCHAR(36) NOT NULL,
+  `title` VARCHAR(200) NOT NULL,
+  `description_text` TEXT DEFAULT NULL,
+  `assigned_to` VARCHAR(36) DEFAULT NULL,
+  `assigned_role` ENUM('super_admin', 'Admin Sedekah', 'Admin Konten') DEFAULT NULL,
+  `priority` ENUM('Rendah', 'Sedang', 'Tinggi') NOT NULL DEFAULT 'Sedang',
+  `task_status` ENUM('Baru', 'Dikerjakan', 'Selesai') NOT NULL DEFAULT 'Baru',
+  `due_date` DATE DEFAULT NULL,
+  `report_notes` TEXT DEFAULT NULL,
+  `created_by` VARCHAR(36) DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_admin_tasks_status` (`task_status`),
+  KEY `fk_admin_tasks_assigned_to` (`assigned_to`),
+  KEY `fk_admin_tasks_created_by` (`created_by`),
+  CONSTRAINT `fk_admin_tasks_assigned_to` FOREIGN KEY (`assigned_to`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_admin_tasks_created_by` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 -- ============================================================================
 -- SEED DATA DUMMY RESMI (KONVERSI 100% DARI src/data.js + OPERASIONAL)
 -- ============================================================================
 
--- 1. SEED USERS (2 Aktor Pengurus Resmi — password demo: 'demo123')
+-- 1. SEED USERS (3 Aktor Pengurus Resmi — password demo: 'demo123')
 -- Catatan: bcrypt hash di bawah adalah valid format bcrypt cost 10 untuk 'demo123'
 INSERT INTO `users` (`id`, `full_name`, `email`, `password_hash`, `user_role`, `account_status`, `avatar_url`, `joined_date`, `phone_number`, `address_text`, `bio_text`, `total_donated`, `donations_count`) VALUES
 ('USR-001', 'Ahmad Fauzi', 'ahmad.fauzi@kitasedekah.id', '$2a$10$LP4SeasSmq0XVht4Ftrl6.RZThqbpiwAYpnYK2BIxiDFLQ6yTxUiW', 'Admin Sedekah', 'Aktif', 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80', '12 Jan 2025', '0812-3456-7890', 'Jl. Merdeka No. 45, Bogor Tengah, Jawa Barat', 'Pengelola program kampanye donasi, verifikasi transaksi pembayaran, dan laporan kas sedekah.', 750000.00, 3),
-('USR-002', 'Budi Santoso', 'budi.santoso@kitasedekah.id', '$2a$10$LP4SeasSmq0XVht4Ftrl6.RZThqbpiwAYpnYK2BIxiDFLQ6yTxUiW', 'Admin Konten', 'Aktif', 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=120&q=80', '15 Mei 2025', '0819-7766-5544', 'Jl. Sukajadi No. 88, Cibinong, Bogor', 'Pengelola konten publikasi, artikel kabar penyaluran, dokumentasi lapangan, dan media sosial yayasan.', 250000.00, 1)
+('USR-002', 'Budi Santoso', 'budi.santoso@kitasedekah.id', '$2a$10$LP4SeasSmq0XVht4Ftrl6.RZThqbpiwAYpnYK2BIxiDFLQ6yTxUiW', 'Admin Konten', 'Aktif', 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=120&q=80', '15 Mei 2025', '0819-7766-5544', 'Jl. Sukajadi No. 88, Cibinong, Bogor', 'Pengelola konten publikasi, artikel kabar penyaluran, dokumentasi lapangan, dan media sosial yayasan.', 250000.00, 1),
+('USR-003', 'Pengawas Yayasan', 'superadmin@kitasedekah.id', '$2a$10$LP4SeasSmq0XVht4Ftrl6.RZThqbpiwAYpnYK2BIxiDFLQ6yTxUiW', 'super_admin', 'Aktif', 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=120&q=80', '01 Jan 2026', '0811-2233-4455', 'Komplek Yayasan Ponpes Motivator Qur''an, Ciampea, Kab. Bogor', 'Super Admin pengelola pengurus, pengawasan tugas admin, dan laporan lintas divisi.', 0.00, 0)
 ON DUPLICATE KEY UPDATE `full_name` = VALUES(`full_name`);
+
+-- 1B. SEED PROGRAM CATEGORIES
+INSERT INTO `program_categories` (`id`, `name`, `slug`, `normalized_name`, `is_active`, `created_by`) VALUES
+(1, 'Bantuan Pangan', 'bantuan-pangan', 'bantuan pangan', 1, 'USR-002'),
+(2, 'Pendidikan', 'pendidikan', 'pendidikan', 1, 'USR-002'),
+(3, 'Infrastruktur', 'infrastruktur', 'infrastruktur', 1, 'USR-002'),
+(4, 'Kemanusiaan', 'kemanusiaan', 'kemanusiaan', 1, 'USR-002')
+ON DUPLICATE KEY UPDATE `name` = VALUES(`name`);
 
 -- 2. SEED DONORS (CRM Donatur Tamu)
 INSERT INTO `donors` (`id`, `full_name`, `email`, `donor_role`, `donor_status`, `avatar_url`, `joined_date`, `phone_number`, `address_text`, `bio_text`, `total_donated`, `donations_count`) VALUES
@@ -312,11 +395,11 @@ INSERT INTO `payment_channels` (`id`, `channel_name`, `channel_type`, `fee_label
 ON DUPLICATE KEY UPDATE `channel_name` = VALUES(`channel_name`);
 
 -- 4. SEED PROGRAMS
-INSERT INTO `programs` (`id`, `title`, `category`, `target_amount`, `collected_amount`, `days_remaining`, `program_status`, `image_url`, `donors_count`, `description_text`, `created_by`) VALUES
-('PG-001', 'Paket Pangan untuk Keluarga', 'Bantuan Pangan', 25000000.00, 18450000.00, 8, 'Aktif', 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85', 148, 'Penyaluran paket bahan pokok bergizi untuk 100+ keluarga dhuafa dan prasejahtera di pelosok Jawa Barat guna menjamin ketersediaan pangan bergizi.', 'USR-002'),
-('PG-002', 'Beasiswa Santri Penghafal Qur’an', 'Pendidikan', 40000000.00, 27600000.00, 14, 'Aktif', 'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85', 216, 'Bantuan biaya SPP, fasilitas asrama, dan perlengkapan belajar santri yatim dhuafa penghafal Al-Qur’an di pesantren pedesaan binaan.', 'USR-002'),
-('PG-003', 'Air Bersih untuk Desa Harapan', 'Infrastruktur', 30000000.00, 30000000.00, 0, 'Tercapai', 'https://images.unsplash.com/photo-1538300342682-cf57afb97285?auto=format&fit=crop&w=900&q=85', 189, 'Pengeboran sumur sedalam 40 meter, pemasangan pipa jaringan, dan instalasi tandon air komunal untuk 150 KK di kawasan rawan kekeringan.', 'USR-002'),
-('PG-004', 'Layanan Medis Keliling Dhuafa', 'Kemanusiaan', 20000000.00, 9800000.00, 21, 'Aktif', 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&fit=crop&w=900&q=85', 94, 'Pemeriksaan kesehatan gratis, pengobatan dasar, dan konsultasi dokter bagi lansia serta anak-anak di daerah pelosok yang sulit akses puskesmas.', 'USR-002')
+INSERT INTO `programs` (`id`, `title`, `category`, `category_id`, `target_amount`, `collected_amount`, `days_remaining`, `is_unlimited`, `start_date`, `end_date`, `program_status`, `image_url`, `donors_count`, `description_text`, `created_by`) VALUES
+('PG-001', 'Paket Pangan untuk Keluarga', 'Bantuan Pangan', 1, 25000000.00, 18450000.00, 8, 0, CURDATE(), DATE_ADD(CURDATE(), INTERVAL 8 DAY), 'Aktif', 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85', 148, 'Penyaluran paket bahan pokok bergizi untuk 100+ keluarga dhuafa dan prasejahtera di pelosok Jawa Barat guna menjamin ketersediaan pangan bergizi.', 'USR-002'),
+('PG-002', 'Beasiswa Santri Penghafal Qur’an', 'Pendidikan', 2, 40000000.00, 27600000.00, 14, 0, CURDATE(), DATE_ADD(CURDATE(), INTERVAL 14 DAY), 'Aktif', 'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85', 216, 'Bantuan biaya SPP, fasilitas asrama, dan perlengkapan belajar santri yatim dhuafa penghafal Al-Qur’an di pesantren pedesaan binaan.', 'USR-002'),
+('PG-003', 'Air Bersih untuk Desa Harapan', 'Infrastruktur', 3, 30000000.00, 30000000.00, 0, 0, CURDATE(), NULL, 'Tercapai', 'https://images.unsplash.com/photo-1538300342682-cf57afb97285?auto=format&fit=crop&w=900&q=85', 189, 'Pengeboran sumur sedalam 40 meter, pemasangan pipa jaringan, dan instalasi tandon air komunal untuk 150 KK di kawasan rawan kekeringan.', 'USR-002'),
+('PG-004', 'Layanan Medis Keliling Dhuafa', 'Kemanusiaan', 4, 20000000.00, 9800000.00, 21, 0, CURDATE(), DATE_ADD(CURDATE(), INTERVAL 21 DAY), 'Aktif', 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&fit=crop&w=900&q=85', 94, 'Pemeriksaan kesehatan gratis, pengobatan dasar, dan konsultasi dokter bagi lansia serta anak-anak di daerah pelosok yang sulit akses puskesmas.', 'USR-002')
 ON DUPLICATE KEY UPDATE `title` = VALUES(`title`);
 
 -- 5. SEED DONATIONS
@@ -383,3 +466,8 @@ INSERT INTO `whatsapp_logs` (`id`, `donation_id`, `recipient_phone`, `template_t
 (3, 'KS-24077', '0812-7788-9900', 'receipt', 'Assalamu''alaikum Warahmatullahi Wabarakatuh, Bpk/Ibu Siti Rahmah. Alhamdulillah, dana sedekah Anda sebesar Rp 1.000.000 untuk program Beasiswa Santri Penghafal Qur''an telah terverifikasi sah.', 'Sent', 'Fonnte API Sandbox', '{"status":true,"detail":"Delivered to sandbox queue"}')
 ON DUPLICATE KEY UPDATE `delivery_status` = VALUES(`delivery_status`);
 
+-- 13. SEED ADMIN TASKS (Laporan & Tugas Admin oleh Super Admin)
+INSERT INTO `admin_tasks` (`id`, `title`, `description_text`, `assigned_to`, `assigned_role`, `priority`, `task_status`, `due_date`, `report_notes`, `created_by`) VALUES
+('TSK-001', 'Audit Verifikasi Transfer Mingguan', 'Cocokkan mutasi rekening masuk dan antrean status Menunggu di modul transaksi.', 'USR-001', 'Admin Sedekah', 'Tinggi', 'Dikerjakan', '2027-01-10', 'Menunggu rekonsiliasi 2 transaksi pending.', 'USR-003'),
+('TSK-002', 'Publikasi Dokumentasi Penyaluran Ciampea', 'Unggah foto dokumentasi penyaluran terbaru dan artikel kabar penerima manfaat.', 'USR-002', 'Admin Konten', 'Sedang', 'Baru', '2027-01-12', 'Draft artikel sudah disiapkan.', 'USR-003')
+ON DUPLICATE KEY UPDATE `title` = VALUES(`title`);

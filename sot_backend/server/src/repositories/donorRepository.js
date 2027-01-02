@@ -1,6 +1,27 @@
 import { pool } from '../config/db.js';
 
 /**
+ * Mengambil seluruh transaksi donasi (termasuk guest checkout tanpa login)
+ * beserta metadata profil donatur CRM bila terhubung untuk pengelompokan berdasarkan No. WhatsApp.
+ */
+export async function findAllDonationsForDonorDirectory() {
+  const [rows] = await pool.execute(
+    `SELECT d.id, d.program_id, p.title AS program_title, d.donor_id,
+            d.donor_name, d.donor_phone, d.is_anonymous, d.wa_notified,
+            d.amount, d.transaction_date, d.payment_method, d.channel_id,
+            d.gateway_ref, d.gateway_status, d.donation_status, d.notes_text,
+            dn.email AS crm_email, dn.address_text AS crm_address,
+            dn.avatar_url AS crm_avatar, dn.bio_text AS crm_bio,
+            dn.donor_status AS crm_status
+     FROM donations d
+     LEFT JOIN programs p ON p.id = d.program_id
+     LEFT JOIN donors dn ON dn.id = d.donor_id
+     ORDER BY d.transaction_date DESC, d.created_at DESC`
+  );
+  return rows;
+}
+
+/**
  * Mengambil direktori CRM donatur tamu dengan filter pencarian opsional.
  */
 export async function findAllDonors(search = '') {

@@ -1,12 +1,56 @@
-import React, { useState } from 'react'
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import React, { useEffect, useState } from 'react'
+import { Outlet, NavLink } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { getAuthToken, normalizeRole } from '../services/api'
 import {
   Leaf, LayoutDashboard, HeartHandshake, Landmark, FileChartColumn,
-  Globe, Menu, X, LogOut, Bell, CheckCircle2, Newspaper, ImageIcon, Users
+  Globe, Menu, X, LogOut, Bell, CheckCircle2, Newspaper, ImageIcon, Users, ShieldCheck
 } from 'lucide-react'
 
 // Menu per role
+const MENU_SUPER_ADMIN = [
+  {
+    to: '/admin/dashboard',
+    label: 'Dashboard Super Admin',
+    icon: ShieldCheck
+  },
+  {
+    to: '/admin/users',
+    label: 'Manajemen Pengurus',
+    icon: Users
+  },
+  {
+    to: '/admin/donors',
+    label: 'Direktori Donatur',
+    icon: HeartHandshake
+  },
+  {
+    to: '/admin/transaksi',
+    label: 'Transaksi & Payment Gateway',
+    icon: Landmark
+  },
+  {
+    to: '/admin/laporan',
+    label: 'Penyaluran & Transparansi',
+    icon: FileChartColumn
+  },
+  {
+    to: '/admin/program',
+    label: 'Program Donasi',
+    icon: LayoutDashboard
+  },
+  {
+    to: '/admin/berita',
+    label: 'Kabar & Cerita',
+    icon: Newspaper
+  },
+  {
+    to: '/admin/galeri',
+    label: 'Galeri Dokumentasi',
+    icon: ImageIcon
+  }
+]
+
 const MENU_SEDEKAH = [
   {
     to: '/admin/dashboard-keuangan',
@@ -24,8 +68,8 @@ const MENU_SEDEKAH = [
     icon: FileChartColumn
   },
   {
-    to: '/admin/users',
-    label: 'Manajemen Pengurus',
+    to: '/admin/donors',
+    label: 'Direktori Donatur',
     icon: Users
   }
 ]
@@ -50,11 +94,6 @@ const MENU_KONTEN = [
     to: '/admin/galeri',
     label: 'Galeri Dokumentasi',
     icon: ImageIcon
-  },
-  {
-    to: '/admin/users',
-    label: 'Manajemen Pengurus',
-    icon: Users
   }
 ]
 
@@ -101,16 +140,40 @@ export default function AdminLayout({
   toast,
   onDismissToast
 }) {
-  const { currentUser, logout } = useAuth()
-  const navigate = useNavigate()
+  const { currentUser, logout, verifyActiveSession } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  const menu =
-    currentUser?.role === 'Admin Sedekah' ? MENU_SEDEKAH : MENU_KONTEN
+  useEffect(() => {
+    const handlePageShow = async (event) => {
+      if (event.persisted || !getAuthToken()) {
+        const ok = await verifyActiveSession()
+        if (!ok) {
+          window.location.replace('/login')
+        }
+      }
+    }
+    window.addEventListener('pageshow', handlePageShow)
+    return () => window.removeEventListener('pageshow', handlePageShow)
+  }, [verifyActiveSession])
 
-  const handleLogout = () => {
-    logout()
-    navigate('/admin/login', { replace: true })
+  const role = normalizeRole(currentUser?.role)
+  const menu =
+    role === 'super_admin'
+      ? MENU_SUPER_ADMIN
+      : role === 'Admin Sedekah'
+        ? MENU_SEDEKAH
+        : MENU_KONTEN
+
+  const roleSectionLabel =
+    role === 'super_admin'
+      ? 'Menu Super Admin'
+      : role === 'Admin Sedekah'
+        ? 'Menu Keuangan'
+        : 'Menu Konten'
+
+  const handleLogout = async () => {
+    await logout({ broadcast: true })
+    window.location.replace('/login')
   }
 
   return (
@@ -166,7 +229,7 @@ export default function AdminLayout({
 
         {/* Role label */}
         <p className="px-7 pb-1 pt-5 text-[10px] font-bold tracking-[.14em] text-slate-400 uppercase">
-          {currentUser?.role === 'Admin Sedekah' ? 'Menu Keuangan' : 'Menu Konten'}
+          {roleSectionLabel}
         </p>
 
         {/* Nav items */}
@@ -229,17 +292,6 @@ export default function AdminLayout({
             >
               <Bell size={16} />
             </button>
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-xs">
-              <img
-                src={currentUser?.avatar}
-                alt={currentUser?.name}
-                className="h-6 w-6 rounded-lg object-cover"
-              />
-              <div className="hidden text-left sm:block">
-                <p className="text-[11px] font-bold text-ink leading-none">{currentUser?.name}</p>
-                <p className="text-[9px] text-muted">{currentUser?.role}</p>
-              </div>
-            </div>
           </div>
         </header>
 

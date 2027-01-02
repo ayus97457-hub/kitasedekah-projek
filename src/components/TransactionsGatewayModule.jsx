@@ -35,7 +35,7 @@ export default function TransactionsGatewayModule({
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
   const [activeTab, setActiveTab] = useState(
-    tabParam === 'verification' ? 'verification' : tabParam === 'gateway' ? 'gateway' : 'history'
+    tabParam === 'verification' ? 'verification' : 'history'
   )
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('Semua')
@@ -292,8 +292,8 @@ export default function TransactionsGatewayModule({
     const type = defaultType || (donation.status === 'Menunggu' ? 'reminder' : 'receipt')
     setWaModalDonation(donation)
     setWaTemplateType(type)
-    const phone = donation.phone || donation.contact || '0812-3456-7890'
-    setWaCustomPhone(phone)
+    const rawPhone = donation.phone && donation.phone !== '-' ? donation.phone : donation.contact || ''
+    setWaCustomPhone(rawPhone)
     setWaCustomMessage(generateWaMessage(donation, type))
     setWaValidateState(null)
     if (!waDevice) {
@@ -593,21 +593,6 @@ export default function TransactionsGatewayModule({
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('gateway')
-                setSearchParams({ tab: 'gateway' })
-              }}
-              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-                activeTab === 'gateway'
-                  ? 'bg-white text-forest shadow-sm'
-                  : 'text-slate-600 hover:text-ink'
-              }`}
-            >
-              <Zap size={13} className="text-purple-600" />
-              <span>Gateway Sandbox</span>
-            </button>
           </div>
         </div>
       </div>
@@ -622,7 +607,7 @@ export default function TransactionsGatewayModule({
         <div className="rounded-2xl border border-amber-100 bg-amber-50/40 p-4 shadow-soft">
           <p className="text-xs font-medium text-amber-800">Menunggu Pembayaran</p>
           <p className="mt-1.5 text-2xl font-extrabold text-amber-700">{stats.pendingCount}</p>
-          <p className="mt-1 text-[11px] text-amber-800">Perlu auto-settle / verifikasi</p>
+          <p className="mt-1 text-[11px] text-amber-800">Perlu verifikasi pembayaran</p>
         </div>
         <div className="rounded-2xl border border-slate-200/70 bg-white p-4 shadow-soft">
           <p className="text-xs font-medium text-muted">Total Transaksi</p>
@@ -631,7 +616,7 @@ export default function TransactionsGatewayModule({
         </div>
         <div className="rounded-2xl border border-purple-100 bg-purple-50/40 p-4 shadow-soft">
           <p className="text-xs font-medium text-purple-800">Payment Gateway</p>
-          <p className="mt-1.5 text-lg font-extrabold text-purple-900">Sandbox Active</p>
+          <p className="mt-1.5 text-lg font-extrabold text-purple-900">Midtrans Gateway</p>
           <p className="mt-1 text-[11px] text-purple-700">QRIS, VA Bank & E-Wallet</p>
         </div>
       </div>
@@ -815,7 +800,7 @@ export default function TransactionsGatewayModule({
             </div>
           </div>
         </div>
-      ) : activeTab === 'verification' ? (
+      ) : (
         /* TAB 2: PERLU VERIFIKASI (ANTREAN BUKTI TRANSFER) */
         <div className="space-y-4">
           <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/70 bg-white p-4 shadow-soft sm:flex-row sm:items-center sm:justify-between">
@@ -939,335 +924,6 @@ export default function TransactionsGatewayModule({
                 </div>
               ))
             )}
-          </div>
-        </div>
-      ) : (
-        /* TAB 3: GATEWAY SANDBOX & SIMULATOR */
-        <div className="space-y-6">
-          {/* Simulator Action Widget */}
-          <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/70 via-white to-amber-50/40 p-5 shadow-soft">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-                  <Zap size={13} className="text-amber-600" /> Payment Gateway Webhook Simulator
-                </span>
-                <h3 className="mt-1.5 text-lg font-extrabold text-ink">
-                  Simulasikan Pembayaran Berhasil (Auto-Settlement)
-                </h3>
-                <p className="mt-0.5 text-xs text-muted max-w-2xl">
-                  Uji coba skenario saat donatur berhasil mentransfer via QRIS atau Virtual Account. Sistem akan menerima webhook simulasi dan langsung mengubah status transaksi menjadi <strong>Terverifikasi</strong>, menambah saldo program, dan mencatat mutasi.
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <select
-                  value={selectedPendingId}
-                  onChange={(e) => setSelectedPendingId(e.target.value)}
-                  className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-amber-500"
-                >
-                  <option value="">-- Pilih Transaksi Menunggu ({pendingDonations.length}) --</option>
-                  {pendingDonations.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.id} · {p.donor} ({money(p.amount)})
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  type="button"
-                  onClick={handleTriggerWebhook}
-                  disabled={pendingDonations.length === 0}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-amber-900/10 hover:bg-amber-700 disabled:opacity-50"
-                >
-                  <Zap size={15} />
-                  <span>Kirim Webhook Sukses</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Connected Gateway Channels & Midtrans Config */}
-          <div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="text-sm font-extrabold text-ink">Saluran Pembayaran Gateway Terhubung</h3>
-                <p className="text-xs text-muted">Konfigurasi saluran pembayaran yang aktif pada sistem Kitasedekah.id:</p>
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-1.5 text-[11px]">
-                <ShieldCheck size={14} className="text-sky-600" />
-                <span className="font-bold text-sky-900">
-                  Midtrans {midtransCfg?.mode === 'production' ? 'Production' : 'Sandbox'}
-                </span>
-                <span className="text-slate-400">·</span>
-                <span className="font-semibold text-sky-700">
-                  {midtransCfg?.configured
-                    ? isClientKeyCompatibleWithMode(midtransCfg.clientKey, midtransCfg.mode)
-                      ? 'Snap.js Popup Siap'
-                      : 'Hosted Redirect Siap'
-                    : 'Mode Konfigurasi Lokal'}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {channels.map((ch) => (
-                <div
-                  key={ch.id}
-                  className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-soft"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-sm text-ink">{ch.name}</span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> {ch.status}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted">{ch.type}</p>
-                  <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-muted">
-                    <span>Biaya Transaksi: <strong className="text-forest">{ch.fee}</strong></span>
-                    <span className="text-[10px] text-slate-400">{ch.settlement}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Webhook Log History */}
-          <div className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-soft">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-ink">Log Webhook Masuk (HTTP 200 OK)</h3>
-                <p className="text-xs text-muted">Riwayat payload notifikasi pembayaran yang diterima dari payment gateway.</p>
-              </div>
-              <span className="text-xs font-semibold text-muted">Simulasi Sandbox</span>
-            </div>
-
-            <div className="mt-3 divide-y divide-slate-100 text-xs">
-              {webhookLogs.map((log) => (
-                <div key={log.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] font-bold text-forest">{log.event}</span>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
-                        {log.ref}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-muted">
-                      Saluran: <strong>{log.channel}</strong> · Nominal: {money(log.amount)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-[11px] text-muted">{log.time}</span>
-                    <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-700">
-                      HTTP {log.status} OK
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Fonnte WhatsApp Gateway Status & Logs */}
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-soft">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-forest">
-                    <Smartphone size={16} />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-extrabold text-ink">Status Perangkat Fonnte</h3>
-                    <p className="text-[11px] text-muted">
-                      {waMode === 'direct' ? 'POST api.fonnte.com/device' : 'GET /whatsapp/device'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => fetchWaDevice()}
-                  disabled={waDeviceLoading}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <RefreshCw size={12} className={waDeviceLoading ? 'animate-spin' : ''} />
-                  <span>Cek</span>
-                </button>
-              </div>
-
-              {/* Mode Switch: Backend vs Direct Fonnte */}
-              <div className="mt-3 space-y-2 text-xs">
-                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWaMode('backend')
-                      fetchWaDevice('backend')
-                    }}
-                    className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
-                      waMode === 'backend'
-                        ? 'bg-white text-forest shadow-xs'
-                        : 'text-slate-600 hover:text-ink'
-                    }`}
-                  >
-                    Via Backend API
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWaMode('direct')
-                      if (fonnteToken) fetchWaDevice('direct')
-                      else setWaDevice(null)
-                    }}
-                    className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
-                      waMode === 'direct'
-                        ? 'bg-white text-forest shadow-xs'
-                        : 'text-slate-600 hover:text-ink'
-                    }`}
-                  >
-                    Direct Fonnte API
-                  </button>
-                </div>
-
-                {waMode === 'direct' && (
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                      Device Token Fonnte (disimpan di sesi browser):
-                    </label>
-                    <input
-                      type="password"
-                      value={fonnteToken}
-                      onChange={(e) => handleFonnteTokenChange(e.target.value)}
-                      placeholder="Tempel token device Fonnte..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-mono outline-none focus:border-forest focus:bg-white"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-4 space-y-2.5 text-xs">
-                {waDeviceError ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] text-amber-800">
-                    <p className="font-bold">Status Fonnte Belum Tersedia</p>
-                    <p className="mt-0.5">{waDeviceError}</p>
-                  </div>
-                ) : waDevice ? (
-                  <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3.5 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted">Status Koneksi:</span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                        {String(waDevice.deviceStatus || waDevice.status || (waDevice.connected ? 'connect' : 'aktif'))}
-                      </span>
-                    </div>
-                    {(waDevice.device || waDevice.phone || waDevice.sender) && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted">Nomor Perangkat:</span>
-                        <span className="font-mono font-bold text-ink">
-                          {waDevice.device || waDevice.phone || waDevice.sender}
-                        </span>
-                      </div>
-                    )}
-                    {waDevice.name && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted">Nama Device:</span>
-                        <span className="font-semibold text-ink">{waDevice.name}</span>
-                      </div>
-                    )}
-                    {(waDevice.quota !== undefined && waDevice.quota !== null) && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted">Sisa Kuota Pesan:</span>
-                        <span className="font-bold text-forest">{waDevice.quota}</span>
-                      </div>
-                    )}
-                    {(waDevice.messages !== undefined || waDevice.message) && (
-                      <p className="pt-1 text-[11px] text-muted border-t border-emerald-100">
-                        {waDevice.message || `Total pesan tercatat: ${waDevice.messages}`}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-muted">
-                    {waDeviceLoading ? 'Memeriksa perangkat Fonnte...' : 'Klik "Cek" untuk mengambil status perangkat Fonnte dari backend.'}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="lg:col-span-2 rounded-2xl border border-slate-200/70 bg-white p-5 shadow-soft">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-3">
-                <div>
-                  <h3 className="text-sm font-extrabold text-ink">Riwayat Notifikasi WhatsApp (Fonnte)</h3>
-                  <p className="text-xs text-muted">Log pengiriman tanda terima, doa, dan pengingat donatur (GET /whatsapp/logs).</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={waLogFilterId}
-                    onChange={(e) => setWaLogFilterId(e.target.value)}
-                    placeholder="Filter ID (KS-24080)..."
-                    className="w-36 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-mono outline-none focus:border-forest focus:bg-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fetchWaLogs(waLogFilterId)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                  >
-                    <RefreshCw size={12} />
-                    <span>Segarkan ({waLogs.length})</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-3 divide-y divide-slate-100 text-xs max-h-72 overflow-y-auto">
-                {waLogs.length === 0 ? (
-                  <p className="py-6 text-center text-muted">
-                    Belum ada riwayat notifikasi WhatsApp dari server. Klik ikon pesan pada tabel transaksi untuk mengirim via Fonnte.
-                  </p>
-                ) : (
-                  waLogs.map((log, idx) => {
-                    const donationId = log.donationId || log.donation_id || '-'
-                    const phone = log.recipientPhone || log.recipient_phone || '-'
-                    const tpl = log.templateType || log.template_type || 'receipt'
-                    const status = log.deliveryStatus || log.delivery_status || 'Sent'
-                    const provider = log.gatewayProvider || log.gateway_provider || 'Fonnte API'
-                    const body = log.messageBody || log.message_body || ''
-                    const sentAt = log.sentAt || log.sent_at
-                    return (
-                      <div key={log.id || idx} className="py-3 space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-forest">{donationId}</span>
-                            <span className="font-mono text-[11px] text-slate-700">{phone}</span>
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                              {tpl}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {sentAt && (
-                              <span className="text-[10px] text-muted">
-                                {new Date(sentAt).toLocaleString('id-ID')}
-                              </span>
-                            )}
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                status === 'Sent'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : status === 'Failed'
-                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
-                              }`}
-                            >
-                              {status} · {provider}
-                            </span>
-                          </div>
-                        </div>
-                        {body && (
-                          <p className="text-[11px] text-muted line-clamp-2 italic">{body}</p>
-                        )}
-                      </div>
-                    )
-                  })
-                )}
-              </div>
-            </div>
           </div>
         </div>
       )}

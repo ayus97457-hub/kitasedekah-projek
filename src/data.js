@@ -140,7 +140,7 @@ export const programs = [
     days: 8,
     status: 'Aktif',
     image: 'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85',
-    donors: 148,
+    donors: 2,
     description: 'Penyaluran paket bahan pokok bergizi untuk 100+ keluarga dhuafa dan prasejahtera di pelosok Jawa Barat guna menjamin ketersediaan pangan bergizi.'
   },
   {
@@ -152,7 +152,7 @@ export const programs = [
     days: 14,
     status: 'Aktif',
     image: 'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85',
-    donors: 216,
+    donors: 3,
     description: 'Bantuan biaya SPP, fasilitas asrama, dan perlengkapan belajar santri yatim dhuafa penghafal Al-Qur’an di pesantren pedesaan binaan.'
   },
   {
@@ -164,7 +164,7 @@ export const programs = [
     days: 0,
     status: 'Tercapai',
     image: 'https://images.unsplash.com/photo-1538300342682-cf57afb97285?auto=format&fit=crop&w=900&q=85',
-    donors: 189,
+    donors: 1,
     description: 'Pengeboran sumur sedalam 40 meter, pemasangan pipa jaringan, dan instalasi tandon air komunal untuk 150 KK di kawasan rawan kekeringan.'
   },
   {
@@ -176,7 +176,7 @@ export const programs = [
     days: 21,
     status: 'Aktif',
     image: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&fit=crop&w=900&q=85',
-    donors: 94,
+    donors: 1,
     description: 'Pemeriksaan kesehatan gratis, pengobatan dasar, dan konsultasi dokter bagi lansia serta anak-anak di daerah pelosok yang sulit akses puskesmas.'
   }
 ]
@@ -271,6 +271,66 @@ export const donations = [
     gatewayStatus: 'Pending',
     status: 'Menunggu',
     notes: 'Semoga lekas sembuh para dhuafa'
+  },
+  {
+    id: 'KS-24075',
+    donor: 'Komunitas Jamaah Bogor',
+    phone: '0812-1000-0001',
+    waNotified: true,
+    program: 'Paket Pangan untuk Keluarga',
+    amount: 18350000,
+    date: '10 Okt 2026, 09:00',
+    method: 'QRIS Dinamis',
+    channel: 'qris',
+    gatewayRef: 'PGW-QRS-330101',
+    gatewayStatus: 'Settlement',
+    status: 'Terverifikasi',
+    notes: 'Akumulasi sedekah batch awal paket pangan'
+  },
+  {
+    id: 'KS-24074',
+    donor: 'Muhsinin Peduli Santri',
+    phone: '0812-1000-0002',
+    waNotified: true,
+    program: 'Beasiswa Santri Penghafal Qur’an',
+    amount: 26100000,
+    date: '08 Okt 2026, 11:30',
+    method: 'BCA Virtual Account',
+    channel: 'bca_va',
+    gatewayRef: 'PGW-BCA-330102',
+    gatewayStatus: 'Settlement',
+    status: 'Terverifikasi',
+    notes: 'Akumulasi sedekah batch awal beasiswa santri'
+  },
+  {
+    id: 'KS-24073',
+    donor: 'Wakaf Warga Ciampea',
+    phone: '0812-1000-0003',
+    waNotified: true,
+    program: 'Air Bersih untuk Desa Harapan',
+    amount: 30000000,
+    date: '02 Okt 2026, 15:20',
+    method: 'Mandiri Virtual Account',
+    channel: 'mandiri_va',
+    gatewayRef: 'PGW-MND-330103',
+    gatewayStatus: 'Settlement',
+    status: 'Terverifikasi',
+    notes: 'Pendanaan penuh sumur bor Desa Harapan'
+  },
+  {
+    id: 'KS-24072',
+    donor: 'Hamba Allah',
+    phone: '0812-1000-0004',
+    waNotified: true,
+    program: 'Layanan Medis Keliling Dhuafa',
+    amount: 9800000,
+    date: '01 Okt 2026, 08:45',
+    method: 'GoPay / ShopeePay',
+    channel: 'gopay',
+    gatewayRef: 'PGW-GPY-330104',
+    gatewayStatus: 'Settlement',
+    status: 'Terverifikasi',
+    notes: 'Akumulasi dukungan layanan medis keliling'
   }
 ]
 

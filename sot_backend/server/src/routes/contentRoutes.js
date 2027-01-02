@@ -19,6 +19,7 @@ import {
   requireRole,
   verifyToken,
 } from '../middleware/authMiddleware.js';
+import { noCacheHeaders } from '../middleware/cacheMiddleware.js';
 import { requireBodyFields } from '../middleware/validateMiddleware.js';
 
 export const articleRouter = Router();
@@ -26,33 +27,73 @@ articleRouter.get('/', optionalVerifyToken, getArticles);
 articleRouter.get('/:id', optionalVerifyToken, getArticleById);
 articleRouter.post(
   '/',
+  noCacheHeaders,
   verifyToken,
-  requireRole('Admin Konten'),
+  requireRole('Admin Konten', 'super_admin'),
   requireBodyFields(['title', 'category', 'summary', 'content']),
   postArticle
 );
-articleRouter.put('/:id', verifyToken, requireRole('Admin Konten'), putArticle);
-articleRouter.patch('/:id', verifyToken, requireRole('Admin Konten'), putArticle);
-articleRouter.delete('/:id', verifyToken, requireRole('Admin Konten'), removeArticle);
+articleRouter.put(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Konten', 'super_admin'),
+  putArticle
+);
+articleRouter.patch(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Konten', 'super_admin'),
+  putArticle
+);
+articleRouter.delete(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Konten', 'super_admin'),
+  removeArticle
+);
 
 export const activityRouter = Router();
 activityRouter.get('/', getActivities);
 activityRouter.post(
   '/',
+  noCacheHeaders,
   verifyToken,
-  requireRole('Admin Konten'),
+  requireRole('Admin Konten', 'super_admin'),
   requireBodyFields(['title', 'location', 'image', 'description']),
   postActivity
 );
-activityRouter.put('/:id', verifyToken, requireRole('Admin Konten'), putActivity);
-activityRouter.patch('/:id', verifyToken, requireRole('Admin Konten'), putActivity);
-activityRouter.delete('/:id', verifyToken, requireRole('Admin Konten'), removeActivity);
+activityRouter.put(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Konten', 'super_admin'),
+  putActivity
+);
+activityRouter.patch(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Konten', 'super_admin'),
+  putActivity
+);
+activityRouter.delete(
+  '/:id',
+  noCacheHeaders,
+  verifyToken,
+  requireRole('Admin Konten', 'super_admin'),
+  removeActivity
+);
 
 export const configRouter = Router();
 configRouter.get('/', getConfigs);
 configRouter.put(
   '/:key',
+  noCacheHeaders,
   verifyToken,
+  requireRole('super_admin'),
   requireBodyFields(['value']),
   putConfig
 );

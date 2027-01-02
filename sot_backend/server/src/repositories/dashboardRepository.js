@@ -102,10 +102,22 @@ export async function getContentAggregates() {
   );
 
   const [programProgress] = await pool.execute(
-    `SELECT id, title, category, target_amount, collected_amount,
-            days_remaining, program_status, donors_count, image_url
-     FROM programs
-     ORDER BY created_at DESC, id ASC`
+    `SELECT p.id, p.title, p.category, p.target_amount,
+            COALESCE(don.collected_amount, 0) AS collected_amount,
+            p.days_remaining, p.is_unlimited, p.start_date, p.end_date,
+            p.program_status,
+            COALESCE(don.donors_count, 0) AS donors_count,
+            p.image_url
+     FROM programs p
+     LEFT JOIN (
+       SELECT program_id,
+              COALESCE(SUM(amount), 0) AS collected_amount,
+              COUNT(*) AS donors_count
+       FROM donations
+       WHERE donation_status = 'Terverifikasi'
+       GROUP BY program_id
+     ) don ON don.program_id = p.id
+     ORDER BY p.created_at DESC, p.id ASC`
   );
 
   return {

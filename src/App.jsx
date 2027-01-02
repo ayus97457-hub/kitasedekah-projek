@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { CheckCircle2, X } from 'lucide-react'
 
 // Data & API
@@ -12,7 +12,7 @@ import {
   articles as seedArticles,
   rupiah
 } from './data'
-import { donationApi, publicApi, userApi } from './services/api'
+import { donationApi, getDefaultAdminRoute, normalizeRole, publicApi, userApi } from './services/api'
 
 // Auth
 import { useAuth } from './context/AuthContext'
@@ -46,7 +46,21 @@ import LandingPageModule from './components/LandingPageModule'
 const money = (n) => rupiah(n).replace(',00', '')
 
 export default function App() {
-  const { currentUser, setCurrentUser } = useAuth()
+  const { currentUser, logout } = useAuth()
+  const location = useLocation()
+  const wasInAdminRef = useRef(false)
+
+  // Jika tab yang sedang login admin berpindah keluar dari /admin/* (misal klik tombol Back browser ke / atau /login),
+  // akhiri sesi secara otomatis agar klik Forward (->) tidak bisa kembali masuk ke admin tanpa login ulang.
+  useEffect(() => {
+    const isAdminRoute = location.pathname.startsWith('/admin')
+    if (isAdminRoute && currentUser) {
+      wasInAdminRef.current = true
+    } else if (!isAdminRoute && wasInAdminRef.current) {
+      wasInAdminRef.current = false
+      logout({ broadcast: false })
+    }
+  }, [location.pathname, currentUser, logout])
 
   // Shared reactive state (diteruskan ke modul lama)
   const [users, setUsers] = useState(initialUsers)
@@ -84,21 +98,31 @@ export default function App() {
   }, [refreshPublicData])
 
   useEffect(() => {
-    if (!currentUser) return
-    userApi.list()
-      .then((res) => {
-        if (Array.isArray(res.data)) setUsers(res.data)
-      })
-      .catch(() => {})
+    if (!currentUser) {
+      setUsers([])
+      return
+    }
+    const role = normalizeRole(currentUser.role)
 
-    if (currentUser.role === 'Admin Sedekah') {
+    if (role === 'super_admin') {
+      userApi.list()
+        .then((res) => {
+          if (Array.isArray(res.data)) setUsers(res.data)
+        })
+        .catch(() => {})
+    } else {
+      setUsers([])
+    }
+
+    if (role === 'Admin Sedekah' || role === 'super_admin') {
       donationApi.list()
         .then((res) => {
           if (Array.isArray(res.data)) setDonations(res.data)
         })
         .catch(() => {})
     }
-    if (currentUser.role === 'Admin Konten') {
+
+    if (role === 'Admin Konten' || role === 'super_admin') {
       publicApi.articles()
         .then((res) => {
           if (Array.isArray(res.data)) setArticles(res.data)
@@ -248,20 +272,10 @@ export default function App() {
         />
 
         {/* ── Login Admin ── */}
+      <Route path="/login" element={<LoginPage />} />
       <Route
         path="/admin/login"
-        element={
-          currentUser
-            ? <Navigate
-                to={
-                  currentUser.role === 'Admin Sedekah'
-                    ? '/admin/dashboard-keuangan'
-                    : '/admin/dashboard-konten'
-                }
-                replace
-              />
-            : <LoginPage />
-        }
+        element={<Navigate to="/login" replace />}
       />
 
       {/* ── Admin Shell (semua route admin terlindungi) ── */}
@@ -277,56 +291,66 @@ export default function App() {
         <Route
           index
           element={
-            <Navigate
-              to={
-                currentUser?.role === 'Admin Sedekah'
-                  ? '/admin/dashboard-keuangan'
-                  : '/admin/dashboard-konten'
-              }
-              replace
-            />
+            <Navigate to={getDefaultAdminRoute(currentUser?.role)} replace />
           }
         />
 
-        {/* Dashboard Keuangan — hanya Admin Sedekah */}
+        {/* Dashboard Keuangan — Admin Sedekah & Super Admin */}
         <Route
           path="dashboard-keuangan"
           element={
-            <ProtectedRoute allowedRoles={['Admin Sedekah']}>
+            <ProtectedRoute allowedRoles={['Admin Sedekah', 'super_admin']}>
               <DashboardKeuangan />
             </ProtectedRoute>
           }
         />
 
-        {/* Dashboard Konten — hanya Admin Konten */}
+        {/* Dashboard Konten — Admin Konten & Super Admin */}
         <Route
           path="dashboard-konten"
           element={
-            <ProtectedRoute allowedRoles={['Admin Konten']}>
+            <ProtectedRoute allowedRoles={['Admin Konten', 'super_admin']}>
               <DashboardKonten />
             </ProtectedRoute>
           }
         />
 
-        {/* ── Modul Lama (dipertahankan, akses bersama) ── */}
+        {/* ── Dashboard Analytics & Tugas Lintas Admin (Hanya Super Admin) ── */}
         <Route
           path="dashboard"
           element={
-            <DashboardAnalyticsModule
-              programs={programs}
-              donations={donations}
-              distributions={distributions}
-              onVerifyDonation={handleVerifyDonation}
-              setActiveTab={() => {}}
-              onShowToast={showToast}
-            />
+            <ProtectedRoute allowedRoles={['super_admin']}>
+              <DashboardAnalyticsModule
+                programs={programs}
+                donations={donations}
+                distributions={distributions}
+                users={users}
+                onVerifyDonation={handleVerifyDonation}
+                onShowToast={showToast}
+              />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="super-admin"
+          element={
+            <ProtectedRoute allowedRoles={['super_admin']}>
+              <DashboardAnalyticsModule
+                programs={programs}
+                donations={donations}
+                distributions={distributions}
+                users={users}
+                onVerifyDonation={handleVerifyDonation}
+                onShowToast={showToast}
+              />
+            </ProtectedRoute>
           }
         />
         {/* ── Menu Admin Sedekah ── */}
         <Route
           path="transaksi"
           element={
-            <ProtectedRoute allowedRoles={['Admin Sedekah']}>
+            <ProtectedRoute allowedRoles={['Admin Sedekah', 'super_admin']}>
               <TransactionsGatewayModule
                 donations={donations}
                 setDonations={setDonations}
@@ -346,7 +370,7 @@ export default function App() {
         <Route
           path="laporan"
           element={
-            <ProtectedRoute allowedRoles={['Admin Sedekah']}>
+            <ProtectedRoute allowedRoles={['Admin Sedekah', 'super_admin']}>
               <TransparencyModule
                 distributions={distributions}
                 setDistributions={setDistributions}
@@ -358,15 +382,18 @@ export default function App() {
           }
         />
 
-        {/* ── Pengelolaan Program Donasi (Dikhususkan untuk Admin Konten) ── */}
+        {/* ── Pengelolaan Program Donasi (Admin Konten & Super Admin) ── */}
         <Route
           path="program"
           element={
-            <ProtectedRoute allowedRoles={['Admin Konten']}>
+            <ProtectedRoute allowedRoles={['Admin Konten', 'super_admin']}>
               <ProgramsModule
                 programs={programs}
                 setPrograms={setPrograms}
-                donations={donations}
+                donations={
+                  normalizeRole(currentUser?.role) === 'Admin Konten' ? [] : donations
+                }
+                hideDonorWidget={normalizeRole(currentUser?.role) === 'Admin Konten'}
                 onShowToast={showToast}
               />
             </ProtectedRoute>
@@ -375,7 +402,7 @@ export default function App() {
         <Route
           path="berita"
           element={
-            <ProtectedRoute allowedRoles={['Admin Konten']}>
+            <ProtectedRoute allowedRoles={['Admin Konten', 'super_admin']}>
               <BeritaCerita
                 articles={articles}
                 setArticles={setArticles}
@@ -388,7 +415,7 @@ export default function App() {
         <Route
           path="galeri"
           element={
-            <ProtectedRoute allowedRoles={['Admin Konten']}>
+            <ProtectedRoute allowedRoles={['Admin Konten', 'super_admin']}>
               <GaleriFoto
                 activities={activities}
                 setActivities={setActivities}
@@ -399,18 +426,37 @@ export default function App() {
           }
         />
 
-        {/* Akses modul analytics & users bila diakses */}
+        {/* Manajemen Pengurus — Hanya Super Admin */}
         <Route
           path="users"
           element={
-            <UserManagementModule
-              users={users}
-              setUsers={setUsers}
-              currentUser={currentUser}
-              setCurrentUser={setCurrentUser}
-              donations={donations}
-              onShowToast={showToast}
-            />
+            <ProtectedRoute allowedRoles={['super_admin']}>
+              <UserManagementModule
+                users={users}
+                setUsers={setUsers}
+                currentUser={currentUser}
+                donations={donations}
+                onShowToast={showToast}
+              />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Direktori Donatur (CRM Audit) — Admin Sedekah & Super Admin (Admin Konten diblokir) */}
+        <Route
+          path="donors"
+          element={
+            <ProtectedRoute allowedRoles={['Admin Sedekah', 'super_admin']}>
+              <UserManagementModule
+                users={users}
+                setUsers={setUsers}
+                currentUser={currentUser}
+                donations={donations}
+                onShowToast={showToast}
+                defaultTab="donor-directory"
+                donorOnly={true}
+              />
+            </ProtectedRoute>
           }
         />
       </Route>

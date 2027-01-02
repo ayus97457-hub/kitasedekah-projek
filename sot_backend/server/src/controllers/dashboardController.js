@@ -1,5 +1,6 @@
 import {
   getContentDashboard,
+  getCrossAdminReport,
   getExecutiveAnalytics,
   getFinanceDashboard,
   getPublicOverview,
@@ -51,6 +52,19 @@ export async function fetchPublicOverview(req, res, next) {
     return sendSuccess(res, {
       statusCode: 200,
       message: 'Data ringkasan publik berhasil diambil',
+      data,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function fetchCrossAdminReport(req, res, next) {
+  try {
+    const data = await getCrossAdminReport();
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Laporan lintas admin berhasil diambil',
       data,
     });
   } catch (error) {
